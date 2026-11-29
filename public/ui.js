@@ -140,22 +140,78 @@ function landingHTML(){
       </div>`
     :'';
 
+  // Join Session stays plain (ghost) until the host actually opens a session, then it lights up
+  const joinCls = S.sessionOpen ? 'btn-dark' : 'btn-ghost';
+
   // Buttons differ by role
   const actionButtons = isHost
     ? `<button class="btn btn-dark btn-lg" id="go-host">🖥 Host Interface</button>
        <button class="btn btn-ghost btn-lg" id="btn-tb-home-regular" style="margin-top:2px">📋 Regular Test</button>
        <button class="btn btn-ghost btn-lg" id="btn-tb-home-syllabus" style="margin-top:2px">🗂️ Syllabus Test</button>
-       <button class="btn btn-ghost btn-lg" id="go-selfquiz" style="margin-top:2px">📝 Self Quiz</button>`
-    : `<button class="btn btn-dark btn-lg" id="go-join">🎓 Join Session</button>
+       <button class="btn btn-ghost btn-lg" id="go-selfquiz" style="margin-top:2px">📝 Self Quiz</button>
+       ${chatEntryBtn()}`
+    : `<button class="btn ${joinCls} btn-lg" id="go-join">🎓 Join Session</button>
        <button class="btn btn-ghost btn-lg" id="btn-at-home-regular" style="margin-top:2px">📋 Regular Test</button>
-       <button class="btn btn-ghost btn-lg" id="btn-at-home-syllabus" style="margin-top:2px">🗂️ Syllabus Test</button>`;
+       <button class="btn btn-ghost btn-lg" id="btn-at-home-syllabus" style="margin-top:2px">🗂️ Syllabus Test</button>
+       ${chatEntryBtn()}`;
 
-  return `<div class="lb-full-screen">
+  // ── NEW LAYOUT home: hero card + 2×1 tiles (chat lives in the bottom bar) ──
+  if(document.documentElement.classList.contains('bottom-layout')){
+    let nextLine='Tap below when your host opens a session';
+    const liveNow=!!S.sessionOpen;
+    if(nextS){
+      const d=new Date(nextS.ts);
+      const t=d.toLocaleTimeString('en',{hour:'numeric',minute:'2-digit'});
+      const when=(d.toDateString()===new Date().toDateString())?('Today '+t):(d.toLocaleDateString('en-GB',{day:'numeric',month:'short'})+' '+t);
+      nextLine='Next live quiz: '+esc(nextS.title)+' · '+when;
+    }
+    let regBadge=0;
+    if(!isHost){
+      const attemptedIds=new Set((typeof myAttempts!=='undefined'&&myAttempts||[]).map(a=>(a.testId?._id||a.testId||'').toString()));
+      regBadge=((typeof availTests!=='undefined'&&availTests)||[]).filter(t=>{
+        if(attemptedIds.has(String(t._id))) return false;
+        const notYetOpen=t.availFrom&&new Date(t.availFrom).getTime()>Date.now();
+        return !notYetOpen;
+      }).length;
+    }
+    if(liveNow) nextLine='A session is live \u2014 tap to join';
+    const hero=isHost
+      ?`<div class="bl-card bl-hero">
+          <div class="bl-hero-ico">🎓</div>
+          <h2>Start a live session</h2>
+          <p class="bl-sub">Pick questions, open the room and let students join.</p>
+          <button class="btn btn-dark bl-hero-btn" id="go-host">🖥 Host Interface</button>
+        </div>`
+      :`<div class="bl-card bl-hero">
+          <div class="bl-hero-ico">📚</div>
+          <h2>Join a session</h2>
+          <p class="bl-sub">${nextLine}</p>
+          <button class="btn ${joinCls} bl-hero-btn" id="go-join">🎓 Join Session</button>
+        </div>`;
+    const regId=isHost?'btn-tb-home-regular':'btn-at-home-regular';
+    const sylId=isHost?'btn-tb-home-syllabus':'btn-at-home-syllabus';
+    return `<div class="lb-full-screen home-scroll">
+      <div class="lb-full-inner">
+        ${isHost ? controlPanelHTML() : ''}
+        <div class="bl-col">
+          ${hero}
+          <div class="bl-tiles">
+            <button class="btn btn-ghost bl-tile" id="${regId}"><span class="bl-tile-ico">📋</span>Regular Test${regBadge?`<span class="bl-badge">${regBadge}</span>`:''}</button>
+            <button class="btn btn-ghost bl-tile" id="${sylId}"><span class="bl-tile-ico">🗂️</span>Syllabus Test</button>
+          </div>
+          ${isHost?`<button class="btn btn-ghost bl-selfquiz" id="go-selfquiz">📝 Self Quiz</button>`:''}
+          ${noticeDisplay}
+          ${isHost&&n?`<p class="muted small" style="text-align:center">${n} student${n!==1?'s':''} in session</p>`:''}
+          ${schedHint.replace('notice n-accent mt3','notice n-accent')}
+        </div>
+      </div>
+    </div>`;
+  }
+
+  return `<div class="lb-full-screen home-scroll">
     <div class="lb-full-inner">
       ${isHost ? controlPanelHTML() : ''}
       ${tabs}
-      <h1 class="mb1">Live Quiz</h1>
-      <p class="muted mb3">Welcome, ${esc(currentUser.name.split(' ')[0])} 👋</p>
       <div class="col gap3">
         ${actionButtons}
       </div>
@@ -163,14 +219,25 @@ function landingHTML(){
       ${n?`<p class="muted small mt3" style="text-align:center">${n} student${n!==1?'s':''} in session</p>`:''}
       ${schedHint}
     </div>
-    <div style="text-align:center;padding:12px 0 4px;flex-shrink:0">
-      <button id="btn-fetch-updates" class="btn btn-ghost btn-sm" style="gap:6px;font-size:.75rem;color:var(--mid)">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
-        Fetch Updates
-      </button>
-      <p style="font-size:.68rem;color:var(--mid);margin-top:4px;opacity:.65">Tap if changes aren't showing up</p>
-    </div>
   </div>`;
+}
+
+/* ══════════════════════════════════════
+   #Chatbox — its own window
+══════════════════════════════════════ */
+function chatEntryBtn(){
+  const label=(typeof window.chatUnreadLabel==='function')?window.chatUnreadLabel():'';
+  return `<div class="chat-entry-row">
+    <button class="btn btn-ghost btn-lg chat-entry" id="go-chat">💬 #Chatbox<span class="chat-unread"${label?'':' style="display:none"'}>${label}</span></button>
+  </div>`;
+}
+function chatPageHTML(){
+  return `<div class="chat-page" id="chat-page"><div id="chatbox-slot" class="cb-slot-full"></div></div>`;
+}
+function openChat(){
+  if(showingChat) return;
+  showingChat=true;
+  navPush(); render();
 }
 
 /* ══════════════════════════════════════
@@ -303,7 +370,9 @@ function availTestsHTML(){
     const reMsg = sylReattemptMsg[t._id];
     let trailing;
     if(isSyl){
-      trailing = a.reattemptRequested
+      trailing = a.reattemptStatus==='rejected'
+        ? `<button class="btn btn-sm" disabled style="width:100%;justify-content:center;margin-top:8px;font-size:.75rem;background:#fee2e2;color:#b91c1c;border-color:#fecaca;cursor:default">✗ Reattempt Declined by Host</button>`
+        : a.reattemptRequested
         ? `<button class="btn btn-sm" disabled style="width:100%;justify-content:center;margin-top:8px;font-size:.75rem;background:#fef3c7;color:#92400e;border-color:#fde68a;cursor:default">✓ Reattempt Requested</button>`
         : `<button class="btn btn-sm reattempt-btn" data-test-id="${t._id}" style="width:100%;justify-content:center;margin-top:8px;font-size:.75rem;background:#4338ca;border-color:#4338ca;color:#fff">🔄 Request Reattempt</button>`;
     } else {
@@ -790,7 +859,7 @@ function controlPanelHTML(){
 
     <!-- Box-button row -->
     <div class="cp-btn-row">
-      <button class="cp-btn" id="cpbtn-join" onclick="cpToggle('join')">
+      <button class="cp-btn" id="cpbtn-join" onclick="cpToggle('join')" aria-label="Join Requests" title="Join Requests">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
           <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
           <circle cx="9" cy="7" r="4"/>
@@ -799,7 +868,7 @@ function controlPanelHTML(){
         <span class="cp-btn-label">Join Requests</span>
         ${joinRequests.length?`<span class="cp-btn-badge">${joinRequests.length}</span>`:''}
       </button>
-      <button class="cp-btn" id="cpbtn-update" onclick="cpToggle('update')">
+      <button class="cp-btn" id="cpbtn-update" onclick="cpToggle('update')" aria-label="Update Requests" title="Update Requests">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
           <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
           <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
@@ -807,7 +876,7 @@ function controlPanelHTML(){
         <span class="cp-btn-label">Update Requests</span>
         ${updateRequests.length?`<span class="cp-btn-badge">${updateRequests.length}</span>`:''}
       </button>
-      <button class="cp-btn" id="cpbtn-notice" onclick="cpToggle('notice')">
+      <button class="cp-btn" id="cpbtn-notice" onclick="cpToggle('notice')" aria-label="Global Notice" title="Global Notice">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
           <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
           <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
@@ -815,7 +884,7 @@ function controlPanelHTML(){
         <span class="cp-btn-label">Global Notice</span>
         ${hostNotice?'<span class="cp-btn-active">ON</span>':''}
       </button>
-      <button class="cp-btn" id="cpbtn-users" onclick="cpToggle('users')">
+      <button class="cp-btn" id="cpbtn-users" onclick="cpToggle('users')" aria-label="Registered Users" title="Registered Users">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
           <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
           <circle cx="9" cy="7" r="4"/>
@@ -828,6 +897,7 @@ function controlPanelHTML(){
     </div>
 
     <!-- Expandable panels -->
+    <div class="cp-stage" id="cpStage">
     <div class="cp-panel" id="cppanel-join">
       <div class="cp-panel-head">
         <span class="cp-panel-title">Join Requests</span>
@@ -874,6 +944,7 @@ function controlPanelHTML(){
           </div>`).join('')
         : '<div class="req-empty">No registered users</div>'}
       </div>
+    </div>
     </div>
   </div>`;
 }
@@ -1339,6 +1410,21 @@ function teacherDashboardHTML(){
    PLANNED TEST — HOST UI (TEST BOARD)
 ══════════════════════════════════════ */
 
+/* Per-file question amounts: each source can carry its own `use` (random pick size; blank/0 = all) */
+function tcSrcEff(src){ const n=(src.questions||[]).length; return (src.use>0&&src.use<n)?src.use:n; }
+function tcTotals(){
+  return { all:tcQSources.reduce((t,x)=>t+(x.questions||[]).length,0), eff:tcQSources.reduce((t,x)=>t+tcSrcEff(x),0) };
+}
+function tcTotalLineHTML(){
+  const t=tcTotals(), n=tcQSources.length;
+  return `<span style="font-size:.72rem;font-weight:700;color:#4338ca">${t.eff} total question${t.eff!==1?'s':''} across ${n} source${n!==1?'s':''}</span>`
+    +(t.eff<t.all?`<span style="font-size:.7rem;color:var(--mid)">(of ${t.all} available)</span>`:'');
+}
+function tcPublishLabel(){
+  const eff=tcTotals().eff, q=eff?`(${eff} question${eff!==1?'s':''})`:'';
+  return tcMode==='test'?`\u{1F4E4} Publish Test ${q}`:tcMode==='preset-edit'?`\u{1F4BE} Save Preset Changes`:`\uFF0B Create Preset ${q}`;
+}
+
 function testBoardHTML(){
   if(!testBoardOpen && !tcBrowserOpen) return '';
 
@@ -1351,24 +1437,32 @@ function testBoardHTML(){
   function createTab(){
     const totalQs = tcQSources.reduce((s,src)=>s+src.questions.length,0);
     const hasSource = totalQs > 0;
+    const effQs = tcTotals().eff;
     const canPublish = hasSource && tcTitle.trim();
 
     // Source list
     const srcList = tcQSources.length
       ? `<div style="display:flex;flex-direction:column;gap:6px;margin-bottom:8px">
-          ${tcQSources.map((src,i)=>`
+          ${tcQSources.map((src,i)=>{
+            const nq=src.questions.length;
+            return `
             <div style="display:flex;align-items:center;gap:8px;border:1.5px solid #a5b4fc;border-radius:8px;padding:8px 10px;background:#ede9fe">
               <div style="flex:1;min-width:0">
                 <div style="font-size:.78rem;font-weight:700;color:#4338ca;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(src.label||src.files?.join(', ')||'Source')}</div>
-                <div style="font-size:.68rem;color:var(--mid)">Q${(src.start||0)+1} – Q${(src.start||0)+(src.count||src.questions.length)} · ${src.questions.length} question${src.questions.length!==1?'s':''}</div>
+                <div style="font-size:.68rem;color:var(--mid)">Q${(src.start||0)+1} \u2013 Q${(src.start||0)+(src.count||nq)} \u00b7 ${nq} question${nq!==1?'s':''}</div>
               </div>
-              <button class="btn btn-ghost btn-sm btn-tc-remove-src" data-src-idx="${i}" style="flex-shrink:0;padding:2px 7px;font-size:.7rem;color:#be123c;border-color:#fecdd3">✕</button>
-            </div>`).join('')}
+              <span style="display:inline-flex;align-items:center;gap:5px;font-size:.7rem;color:#4338ca;font-weight:600;flex-shrink:0">
+                use
+                <input class="tc-src-use" data-src-idx="${i}" type="number" min="1" max="${nq}" inputmode="numeric" value="${src.use>0&&src.use<nq?src.use:''}" placeholder="all" title="Randomly pick this many questions from this file. Blank = use all ${nq}." style="width:52px;padding:3px 5px;font-size:.75rem;border:1.5px solid #a5b4fc;border-radius:6px;background:#fff;color:#111;text-align:center"/>
+              </span>
+              <button class="btn btn-ghost btn-sm btn-tc-remove-src" data-src-idx="${i}" style="flex-shrink:0;padding:2px 7px;font-size:.7rem;color:#be123c;border-color:#fecdd3">\u2715</button>
+            </div>`;}).join('')}
         </div>
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">
-          <span style="font-size:.72rem;font-weight:700;color:#4338ca">${totalQs} total question${totalQs!==1?'s':''} across ${tcQSources.length} source${tcQSources.length!==1?'s':''}</span>
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:4px">
+          <div id="tc-total-line" style="display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px">${tcTotalLineHTML()}</div>
           <button class="btn btn-ghost btn-sm" id="btn-tc-clear-src" style="font-size:.7rem;color:var(--mid);padding:2px 8px">Clear all</button>
-        </div>`
+        </div>
+        ${tcQSources.some(x=>tcSrcEff(x)<x.questions.length)?`<div style="font-size:.7rem;color:#4338ca;margin-bottom:4px">\u{1F3B2} Files with an amount set will have that many random questions picked (not in order)</div>`:''}`
       : '';
 
     return `<div style="padding:14px;display:flex;flex-direction:column;gap:12px">
@@ -1398,14 +1492,14 @@ function testBoardHTML(){
         <div style="display:flex;gap:8px">
           <div style="flex:1">
             <div style="font-size:.7rem;color:var(--mid);margin-bottom:3px">From</div>
-            <input class="form-input" type="datetime-local" id="tc-avail-from" value="${esc(tcAvailFrom)}" style="font-size:.8rem"/>
+            <input class="form-input" type="time" step="60" id="tc-avail-from" value="${esc(tcAvailFrom)}" style="font-size:.8rem"/>
           </div>
           <div style="flex:1">
             <div style="font-size:.7rem;color:var(--mid);margin-bottom:3px">To</div>
-            <input class="form-input" type="datetime-local" id="tc-avail-to" value="${esc(tcAvailTo)}" style="font-size:.8rem"/>
+            <input class="form-input" type="time" step="60" id="tc-avail-to" value="${esc(tcAvailTo)}" style="font-size:.8rem"/>
           </div>
         </div>
-        <div style="font-size:.7rem;color:var(--mid);margin-top:3px">Leave blank to keep test open indefinitely</div>
+        <div style="font-size:.7rem;color:var(--mid);margin-top:3px">Pick opening and closing time · leave blank to keep test open indefinitely</div>
       </div>`:''}
 
       <div>
@@ -1428,9 +1522,7 @@ function testBoardHTML(){
 
       ${tcMsg?`<div class="notice ${tcMsg.startsWith('✓')?'n-good':'n-bad'}" style="font-size:.8rem">${esc(tcMsg)}</div>`:''}
       <button class="btn btn-dark btn-sm" id="btn-tc-publish" style="width:100%;justify-content:center;padding:10px;font-size:.85rem;font-weight:700" ${!canPublish?'disabled':''}>
-        ${tcMode==='test'?`📤 Publish Test ${totalQs?`(${totalQs} question${totalQs!==1?'s':''})`:''}`
-         :tcMode==='preset-edit'?`💾 Save Preset Changes`
-         :`＋ Create Preset ${totalQs?`(${totalQs} question${totalQs!==1?'s':''})`:''}`}
+        ${tcPublishLabel()}
       </button>
       ${tcMode!=='test'?`<button class="btn btn-ghost btn-sm" id="btn-pc-cancel" style="width:100%;justify-content:center;font-size:.78rem">Cancel</button>`:''}
     </div>`;
@@ -1473,6 +1565,19 @@ function testBoardHTML(){
   // ── Notifications panel (host) — students completing a Syllabus round, or
   //    asking to retake one. Filterable so the two kinds don't just pile up
   //    into one undifferentiated feed. ────────────────────────────────────────
+  // Accept / Reject controls for a reattempt-request notification. Once the
+  // host decides, the buttons are replaced by a status badge.
+  function reattemptActionsHTML(n){
+    const res = n.resolution || 'pending';
+    if(res==='accepted') return '<div style="margin-top:8px;font-size:.74rem;font-weight:700;color:#15803d">✓ Accepted — student can retake the test</div>';
+    if(res==='rejected') return '<div style="margin-top:8px;font-size:.74rem;font-weight:700;color:#b91c1c">✗ Rejected</div>';
+    const busy = !!(typeof reattemptBusy!=='undefined' && reattemptBusy[n._id]);
+    const err = (typeof reattemptErr!=='undefined' && reattemptErr[n._id]) || '';
+    return `<div style="display:flex;gap:8px;margin-top:10px">
+        <button class="btn btn-sm notif-reattempt-btn" data-notif-id="${n._id}" data-decision="accept" ${busy?'disabled':''} style="flex:1;justify-content:center;font-size:.76rem;background:#16a34a;border-color:#16a34a;color:#fff;${busy?'opacity:.6;':''}">✓ Accept</button>
+        <button class="btn btn-sm notif-reattempt-btn" data-notif-id="${n._id}" data-decision="reject" ${busy?'disabled':''} style="flex:1;justify-content:center;font-size:.76rem;background:#fff;border-color:#fecaca;color:#b91c1c;${busy?'opacity:.6;':''}">✗ Reject</button>
+      </div>${err?`<div class="notice n-bad" style="font-size:.72rem;margin-top:6px">${esc(err)}</div>`:''}`;
+  }
   function notifPanelHTML(){
     if(!notifOpen) return '';
     const filters = [
@@ -1501,6 +1606,7 @@ function testBoardHTML(){
               <div style="font-size:.68rem;font-weight:700;color:${n.type==='reattempt_request'?'#b45309':'#4338ca'};margin-bottom:3px">${n.type==='reattempt_request'?'🔄 REATTEMPT REQUEST':'📝 SYLLABUS ATTEMPT'}</div>
               <div style="font-size:.82rem;padding-right:16px">${esc(n.message||'')}</div>
               <div style="font-size:.7rem;color:var(--mid);margin-top:4px">${new Date(n.createdAt).toLocaleString('en',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}</div>
+              ${n.type==='reattempt_request'?reattemptActionsHTML(n):''}
             </div>`).join('')}
       </div>
     </div>`;
@@ -1701,11 +1807,11 @@ function testBoardHTML(){
         <div style="display:flex;gap:8px;margin-bottom:6px">
           <div style="flex:1">
             <div style="font-size:.7rem;color:var(--mid);margin-bottom:3px">Opens</div>
-            <input class="form-input" type="datetime-local" id="tr-avail-from" value="${esc(testRescheduleFrom)}" style="font-size:.8rem"/>
+            <input class="form-input" type="time" step="60" id="tr-avail-from" value="${esc(testRescheduleFrom)}" style="font-size:.8rem"/>
           </div>
           <div style="flex:1">
             <div style="font-size:.7rem;color:var(--mid);margin-bottom:3px">Closes</div>
-            <input class="form-input" type="datetime-local" id="tr-avail-to" value="${esc(testRescheduleTo)}" style="font-size:.8rem"/>
+            <input class="form-input" type="time" step="60" id="tr-avail-to" value="${esc(testRescheduleTo)}" style="font-size:.8rem"/>
           </div>
         </div>
         <div style="font-size:.7rem;color:var(--mid);margin-bottom:12px">Leave a field blank to keep the test open on that side indefinitely</div>
@@ -1818,6 +1924,12 @@ function tcGitHubBrowserHTML(){
   const inSubj = tcBrowserSubj !== null;
 
   function bodyHTML(){
+    if(tcBrowserAdding){
+      return `<div style="padding:56px 20px;display:flex;flex-direction:column;align-items:center;gap:12px;color:var(--mid)">
+        <div class="spinner"></div>
+        <span style="font-size:.84rem">Adding ${tcBrowserSelCount()} file${tcBrowserSelCount()!==1?'s':''}…</span>
+      </div>`;
+    }
     if(tcBrowserLoading){
       return `<div style="padding:56px 20px;display:flex;flex-direction:column;align-items:center;gap:12px;color:var(--mid)">
         <div class="spinner"></div>
@@ -1840,7 +1952,8 @@ function tcGitHubBrowserHTML(){
       }
       return `<div class="folder-grid" style="padding:12px">`
         + subjects.map(s=>`
-          <div class="folder-card" data-tc-subj="${esc(s.name)}" tabindex="0" role="button" aria-label="${esc(s.name)}">
+          <div class="folder-card${tcBrowserSelCountIn(s.name)?' has-sel':''}" data-tc-subj="${esc(s.name)}" tabindex="0" role="button" aria-label="${esc(s.name)}">
+            ${tcBrowserSelCountIn(s.name)?`<span class="fc-badge">${tcBrowserSelCountIn(s.name)}</span>`:''}
             <div class="fc-icon">📁</div>
             <div class="fc-name">${esc(s.name)}</div>
           </div>`).join('')
@@ -1859,13 +1972,16 @@ function tcGitHubBrowserHTML(){
       </div>`;
     }
     return `<div style="padding:10px;display:flex;flex-direction:column;gap:6px">`
-      + tcBrowserFiles.map(f=>`
-        <div class="tc-file-row" data-tc-file="${esc(f.path)}" data-tc-fname="${esc(f.name.replace(/\.txt$/i,''))}"
-             style="display:flex;align-items:center;gap:10px;padding:13px 14px;border:1.5px solid var(--line);border-radius:10px;background:var(--white);cursor:pointer">
-          <span style="font-size:1.1rem;flex-shrink:0">📄</span>
-          <span style="flex:1;font-size:.88rem;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.name.replace(/\.txt$/i,''))}</span>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;color:var(--mid)"><polyline points="9,18 15,12 9,6"/></svg>
-        </div>`).join('')
+      + tcBrowserFiles.map(f=>{
+          const checked=!!tcBrowserSel[f.path];
+          const nm=f.name.replace(/\.txt$/i,'');
+          return `<label class="tc-file-row${checked?' tc-checked':''}"
+             style="display:flex;align-items:center;gap:12px;padding:13px 14px;border:1.5px solid ${checked?'#6366f1':'var(--line)'};border-radius:10px;background:${checked?'#ede9fe':'var(--white)'};cursor:pointer;user-select:none">
+          <input type="checkbox" class="tc-file-chk" data-tc-file="${esc(f.path)}" data-tc-fname="${esc(f.name)}" ${checked?'checked':''}
+                 style="width:20px;height:20px;flex-shrink:0;accent-color:#4338ca;cursor:pointer;margin:0"/>
+          <span style="flex:1;font-size:.88rem;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(nm)}</span>
+        </label>`;
+        }).join('')
       + `</div>`;
   }
 
@@ -1882,9 +1998,12 @@ function tcGitHubBrowserHTML(){
         ${!inSubj
           ? `<button class="btn btn-ghost btn-sm" id="btn-tc-browser-back" style="padding:3px 8px;font-size:.75rem">← Back</button>`
           : ''}
-        <span style="font-weight:700;font-size:.95rem">📂 Select from GitHub</span>
+        <span style="font-weight:700;font-size:.95rem;white-space:nowrap">📂 Select from GitHub</span>
       </div>
-      <button class="btn btn-ghost btn-sm" id="btn-tc-browser-close">✕ Close</button>
+      <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
+        <button class="btn btn-ghost btn-sm" id="btn-tc-browser-close" ${tcBrowserAdding?'disabled':''}>Cancel</button>
+        <button class="btn btn-dark btn-sm" id="btn-tc-browser-add" ${(!tcBrowserSelCount()||tcBrowserAdding)?'disabled':''}>Add${tcBrowserSelCount()?` (${tcBrowserSelCount()})`:''}</button>
+      </div>
     </div>
     ${breadcrumb}
     <div style="flex:1;overflow-y:auto">${bodyHTML()}</div>
@@ -2782,11 +2901,12 @@ function buildRankCardHTML(){
   const myRankAll  = allTimeLB ? allTimeLB.findIndex(e => String(e.userId) === myId) + 1 : 0;
   const totalPlayers = allTimeLB ? allTimeLB.length : 0;
   const totalPts   = myEntry ? (myEntry.totalScore || 0) : 0;
+  const medal = _pico('medal',20);
   if(allTimeLB===null)
-    return `<div class="prank-card" id="profile-rank-card"><div class="prank-num" style="font-size:1.2rem;color:var(--mid)">…</div><div class="prank-info"><div class="prank-label">All-Time Rank</div><div class="prank-sub">Loading leaderboard…</div></div></div>`;
+    return `<div class="pv-rank" id="profile-rank-card"><div class="pv-rank-num" style="color:var(--mid)">…</div><div class="pv-rank-info"><div class="pv-rank-t">All-Time Rank</div><div class="pv-rank-s">Loading leaderboard…</div></div></div>`;
   if(myEntry)
-    return `<div class="prank-card" id="profile-rank-card"><div class="prank-num">#${myRankAll}</div><div class="prank-info"><div class="prank-label">All-Time Rank</div><div class="prank-sub">of ${totalPlayers} players · ${totalPts} total pts</div></div><div style="font-size:1.4rem">🏅</div></div>`;
-  return `<div class="prank-card" id="profile-rank-card"><div class="prank-num" style="font-size:1rem;color:var(--mid)">—</div><div class="prank-info"><div class="prank-label">All-Time Rank</div><div class="prank-sub">Not yet ranked on the leaderboard</div></div></div>`;
+    return `<div class="pv-rank" id="profile-rank-card"><div class="pv-rank-num">#${myRankAll}</div><div class="pv-rank-info"><div class="pv-rank-t">All-Time Rank</div><div class="pv-rank-s">of ${totalPlayers} players · ${totalPts} total pts</div></div><span class="pv-rank-ico">${medal}</span></div>`;
+  return `<div class="pv-rank" id="profile-rank-card"><div class="pv-rank-num" style="color:var(--mid)">—</div><div class="pv-rank-info"><div class="pv-rank-t">All-Time Rank</div><div class="pv-rank-s">Not yet ranked on the leaderboard</div></div></div>`;
 }
 /* ── async profile data loader ─────────────────────────────────────────── */
 async function loadProfileData(){
@@ -2812,122 +2932,125 @@ function buildOverviewHTML(history){
   const allFastMs=history.map(e=>e.fastestMs).filter(v=>v!=null&&v>0);
   const fastestMs=allFastMs.length?Math.min(...allFastMs):null;
   const fastLabel=fastestMs!=null?(fastestMs<1000?(fastestMs+'ms'):(fastestMs/1000).toFixed(1)+'s'):'—';
-  const statsHTML='<div class="pov-stats">'
-    +'<div class="pov-stat"><div class="pov-stat-num">'+history.length+'</div><div class="pov-stat-lbl">Sessions</div></div>'
-    +'<div class="pov-stat"><div class="pov-stat-num">'+accuracy+'%</div><div class="pov-stat-lbl">Accuracy</div></div>'
-    +'<div class="pov-stat"><div class="pov-stat-num">'+bestScore+'</div><div class="pov-stat-lbl">Best Score</div></div>'
-    +'<div class="pov-stat"><div class="pov-stat-num" style="font-size:'+(fastestMs&&fastestMs<10000?'1.25rem':'1rem')+'">'+fastLabel+'</div><div class="pov-stat-lbl">Fastest Correct ⚡</div></div>'
-    +'</div>';
-  // Score bar chart
+
+  // ── Stat cards (2×2) ──
+  const statCards=[
+    ['calendar','Sessions',history.length],
+    ['target','Accuracy',accuracy+'%'],
+    ['trophy','Best Score',bestScore],
+    ['zap','Fastest Correct',fastLabel]
+  ];
+  const statsHTML='<div class="pv-stats">'+statCards.map(([ic,lbl,val])=>
+    '<div class="pv-stat"><span class="pv-stat-ico">'+_pico(ic,16)+'</span><div class="pv-stat-num">'+val+'</div><div class="pv-stat-lbl">'+lbl+'</div></div>'
+  ).join('')+'</div>';
+
+  // ── Score history bar chart ──
   const last15=[...history].reverse().slice(-15);
   const scores=last15.map(e=>e.score||0);
   const maxScore=Math.max(...scores,1);
   const step=profileNiceStep(maxScore);
   const gridMax=Math.ceil(maxScore/step)*step;
-  const gridLines=[];
-  for(let v=0;v<=gridMax;v+=step) gridLines.push(v);
-  const W=520,H=140,PL=36,PB=24,PT=10,PR=6;
+  const W=300,H=120,PL=26,PB=18,PT=10,PR=4;
   const cW=W-PL-PR,cH=H-PT-PB;
-  const bc=last15.length,bW=Math.floor(cW/bc*0.6),bG=cW/bc;
+  const n=last15.length,bG=cW/n,bW=Math.max(bG*0.5,6);
   const mIdx=scores.indexOf(Math.max(...scores));
-  let svgBars='',svgGrid='',svgLbls='';
-  gridLines.forEach(v=>{
+  let svgGrid='',svgBars='';
+  for(let v=0;v<=gridMax;v+=step){
     const y=PT+cH-(v/gridMax)*cH;
-    svgGrid+='<line x1="'+PL+'" x2="'+(W-PR)+'" y1="'+y+'" y2="'+y+'" stroke="#e4e3df" stroke-width="1"/>';
-    svgLbls+='<text x="'+(PL-4)+'" y="'+(y+4)+'" text-anchor="end" font-size="10" fill="#9a9990">'+v+'</text>';
-  });
-  svgGrid+='<line x1="'+PL+'" x2="'+(W-PR)+'" y1="'+(PT+cH)+'" y2="'+(PT+cH)+'" stroke="#e4e3df" stroke-width="1"/>';
+    svgGrid+='<line x1="'+PL+'" x2="'+(W-PR)+'" y1="'+y+'" y2="'+y+'" style="stroke:var(--line)" stroke-width="1"/>'
+      +'<text x="'+(PL-4)+'" y="'+(y+3)+'" text-anchor="end" font-size="8" style="fill:var(--mid)">'+v+'</text>';
+  }
   last15.forEach((e,i)=>{
-    const x=PL+i*bG+bG/2;
-    const bH=scores[i]>0?(scores[i]/gridMax)*cH:2;
-    const y=PT+cH-bH;
-    const fill=i===mIdx?'#111110':'#c8c7c3';
+    const x=PL+i*bG+bG/2,h=scores[i]>0?(scores[i]/gridMax)*cH:2,y=PT+cH-h;
     const d=new Date(e.date);
     const lbl=d.toLocaleDateString('en',{weekday:'short',month:'short',day:'numeric'});
-    svgBars+='<rect class="bar-rect" x="'+(x-bW/2)+'" y="'+y+'" width="'+bW+'" height="'+bH+'" rx="2" fill="'+fill+'" data-score="'+scores[i]+'" data-label="'+lbl+'" style="cursor:pointer"/>';
+    const fill=i===mIdx?'style="fill:var(--good)"':'style="fill:var(--mid);opacity:.35"';
+    svgBars+='<rect class="bar-rect" x="'+(x-bW/2)+'" y="'+y+'" width="'+bW+'" height="'+h+'" rx="2" '+fill+' data-score="'+scores[i]+'" data-label="'+lbl+'" style="cursor:pointer"/>';
   });
-  const barChartHTML='<div class="pchart-card"><div class="pchart-head"><span class="pchart-title">Score History</span><span style="font-size:.7rem;color:var(--mid)">Last '+last15.length+' sessions</span></div>'
+  // (a rect can't carry two style attrs — merge cursor into the fill style)
+  svgBars=svgBars.replace(/style="([^"]*)" data-score="([^"]*)" data-label="([^"]*)" style="cursor:pointer"/g,'style="$1;cursor:pointer" data-score="$2" data-label="$3"');
+  const barChartHTML='<div class="pv-card"><div class="pv-card-head"><span class="pv-card-title">Score History</span><span class="pv-card-sub">Last '+n+' sessions</span></div>'
     +'<div class="chart-wrap" id="score-chart-wrap"><div class="chart-tooltip" id="score-tooltip"></div>'
-    +'<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;height:auto;display:block;overflow:visible"><g>'+svgGrid+svgLbls+svgBars+'</g></svg></div></div>';
-  // Accuracy chart
+    +'<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;height:auto;display:block;overflow:visible">'+svgGrid+svgBars+'</svg></div></div>';
+
+  // ── Accuracy trend ──
   const accs=last15.map(e=>e.total?Math.round(e.correct/e.total*100):null);
   const validAccs=accs.filter(v=>v!==null);
   const avgAcc=validAccs.length?Math.round(validAccs.reduce((a,b)=>a+b,0)/validAccs.length):0;
   const pbAcc=Math.max(...validAccs,0);
   const pbAccIdx=accs.indexOf(pbAcc);
-  const AW=520,AH=150,AL=36,AB=24,AT=18,AR=6;
+  const AW=300,AH=130,AL=26,AB=18,AT=14,AR=4;
   const achW=AW-AL-AR,achH=AH-AT-AB;
-  const pts2=accs.map((v,i)=>v!==null?{x:AL+i*(achW/(last15.length-1||1)),y:AT+achH-(v/100)*achH}:null);
+  const pts2=accs.map((v,i)=>v!==null?{x:AL+i*(achW/(n-1||1)),y:AT+achH-(v/100)*achH}:null);
   const validPts=pts2.filter(p=>p!==null);
-  const curvePath=profileCatmullToCubic(validPts);
-  const fillPath=validPts.length>1?(curvePath+' L'+validPts[validPts.length-1].x+','+( AT+achH)+' L'+validPts[0].x+','+(AT+achH)+' Z'):'';
-  let accGrid='',accLbls='';
+  let linePath='';
+  validPts.forEach((p,i)=>{ linePath+=(i?' L':'M')+p.x+','+p.y; });
+  const fillPath=validPts.length>1?(linePath+' L'+validPts[validPts.length-1].x+','+(AT+achH)+' L'+validPts[0].x+','+(AT+achH)+' Z'):'';
+  let accGrid='';
   [0,25,50,75,100].forEach(v=>{
     const y=AT+achH-(v/100)*achH;
-    accGrid+='<line x1="'+AL+'" x2="'+(AW-AR)+'" y1="'+y+'" y2="'+y+'" stroke="#e4e3df" stroke-width="1" stroke-dasharray="'+(v===0?'none':'3,3')+'"/>';
-    accLbls+='<text x="'+(AL-4)+'" y="'+(y+4)+'" text-anchor="end" font-size="10" fill="#9a9990">'+v+'</text>';
+    accGrid+='<line x1="'+AL+'" x2="'+(AW-AR)+'" y1="'+y+'" y2="'+y+'" style="stroke:var(--line)" stroke-width="1" stroke-dasharray="'+(v===0?'none':'3,3')+'"/>'
+      +'<text x="'+(AL-4)+'" y="'+(y+3)+'" text-anchor="end" font-size="8" style="fill:var(--mid)">'+v+'</text>';
   });
-  const pbY=AT+achH-(pbAcc/100)*achH,avgY=AT+achH-(avgAcc/100)*achH;
-  const pbLine='<line x1="'+AL+'" x2="'+(AW-AR)+'" y1="'+pbY+'" y2="'+pbY+'" stroke="#2d6a4f" stroke-width="1.5" stroke-dasharray="5,3" opacity=".8"/>';
-  const avgLine='<line x1="'+AL+'" x2="'+(AW-AR)+'" y1="'+avgY+'" y2="'+avgY+'" stroke="#9a9990" stroke-width="1.5" stroke-dasharray="5,3" opacity=".7"/>';
+  const avgY=AT+achH-(avgAcc/100)*achH;
   let dots='';
   accs.forEach((v,i)=>{
     if(v===null) return;
-    const p=pts2[i];
-    const isPB=i===pbAccIdx,isLast=i===last15.length-1,isBig=isPB||isLast;
-    let fill=v>=avgAcc?'#2d9e6b':'#c1121f'; if(isPB) fill='#2d6a4f';
+    const p=pts2[i],isPB=i===pbAccIdx,isLast=i===n-1,big=isPB||isLast;
     const d=new Date(last15[i].date);
-    const lbl=v+'% · '+d.toLocaleDateString('en',{weekday:'short',month:'short',day:'numeric'});
-    dots+='<circle class="acc-dot" cx="'+p.x+'" cy="'+p.y+'" r="'+(isBig?5:3.5)+'" fill="'+fill+'" stroke="'+(isBig?'white':'none')+'" stroke-width="'+(isBig?1.5:0)+'" data-label="'+lbl+'" style="cursor:pointer"/>';
+    const lbl=v+'%  '+d.toLocaleDateString('en',{weekday:'short',month:'short',day:'numeric'});
+    dots+='<circle class="acc-dot" cx="'+p.x+'" cy="'+p.y+'" r="'+(big?4:2.5)+'" style="fill:'+(isPB?'var(--good)':'var(--ink)')+';stroke:'+(big?'var(--white)':'none')+';stroke-width:1.5;cursor:pointer" data-label="'+lbl+'"/>';
   });
-  const gId='accGrad';
-  const accChartHTML='<div class="pchart-card"><div class="pchart-head"><span class="pchart-title">Accuracy Trend</span>'
-    +'<div class="pchart-legend"><div class="pchart-leg-item"><div class="pchart-leg-dash" style="border-top:2px dashed #2d6a4f;height:0"></div><span>PB '+pbAcc+'%</span></div>'
-    +'<div class="pchart-leg-item"><div class="pchart-leg-dash" style="border-top:2px dashed #9a9990;height:0"></div><span>Avg '+avgAcc+'%</span></div></div></div>'
+  const accChartHTML='<div class="pv-card"><div class="pv-card-head"><span class="pv-card-title">Accuracy Trend</span><span class="pv-card-sub">PB '+pbAcc+'% · Avg '+avgAcc+'%</span></div>'
     +'<div class="chart-wrap" id="acc-chart-wrap"><div class="chart-tooltip" id="acc-tooltip"></div>'
     +'<svg viewBox="0 0 '+AW+' '+AH+'" style="width:100%;height:auto;display:block;overflow:visible">'
-    +'<defs><linearGradient id="'+gId+'" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2d9e6b" stop-opacity=".22"/><stop offset="100%" stop-color="#2d9e6b" stop-opacity="0"/></linearGradient></defs>'
-    +accGrid+accLbls
-    +(fillPath?'<path d="'+fillPath+'" fill="url(#'+gId+')"/>' : '')
-    +(validPts.length>1?'<path d="'+curvePath+'" fill="none" stroke="#2d9e6b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' : '')
-    +avgLine+pbLine+dots
-    +'</svg></div></div>';
-  // Heatmap
+    +'<defs><linearGradient id="accGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" style="stop-color:var(--good)" stop-opacity=".3"/><stop offset="100%" style="stop-color:var(--good)" stop-opacity="0"/></linearGradient></defs>'
+    +accGrid
+    +'<line x1="'+AL+'" x2="'+(AW-AR)+'" y1="'+avgY+'" y2="'+avgY+'" style="stroke:var(--mid)" stroke-width="1" stroke-dasharray="4,3"/>'
+    +(fillPath?'<path d="'+fillPath+'" fill="url(#accGrad)"/>':'')
+    +(validPts.length>1?'<path d="'+linePath+'" fill="none" style="stroke:var(--good)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>':'')
+    +dots+'</svg></div></div>';
+
+  // ── Activity heatmap (15 weeks, real session counts) ──
   const now=new Date(); now.setHours(23,59,59,999);
   const hmStart=new Date(now); hmStart.setDate(hmStart.getDate()-104); hmStart.setHours(0,0,0,0);
   const dayCounts={};
   history.forEach(e=>{ const k=new Date(e.date).toDateString(); dayCounts[k]=(dayCounts[k]||0)+1; });
+  const OPS=[0,.25,.45,.7,1];
   let cols='';
   for(let w=0;w<15;w++){
     let cells='';
     for(let day=0;day<7;day++){
       const dt=new Date(hmStart); dt.setDate(dt.getDate()+w*7+day);
-      if(dt>now){ cells+='<div class="hm-cell" data-v="0" style="opacity:.2"></div>'; continue; }
+      if(dt>now){ cells+='<div class="pv-hcell" style="opacity:.25"></div>'; continue; }
       const cnt=dayCounts[dt.toDateString()]||0;
       const v=cnt===0?0:cnt===1?1:cnt===2?2:cnt<=4?3:4;
-      const lbl=cnt?(dt.toLocaleDateString('en',{month:'short',day:'numeric'})+': '+cnt+' session'+(cnt>1?'s':'')):dt.toLocaleDateString('en',{month:'short',day:'numeric'});
-      cells+='<div class="hm-cell" data-v="'+v+'" title="'+lbl+'"></div>';
+      const lbl=dt.toLocaleDateString('en',{month:'short',day:'numeric'})+(cnt?': '+cnt+' session'+(cnt>1?'s':''):'');
+      cells+=v===0?'<div class="pv-hcell" title="'+lbl+'"></div>':'<div class="pv-hcell on" style="opacity:'+OPS[v]+'" title="'+lbl+'"></div>';
     }
-    cols+='<div class="hm-col">'+cells+'</div>';
+    cols+='<div class="pv-hcol">'+cells+'</div>';
   }
-  const hmHTML='<div class="pchart-card"><div class="pchart-head"><span class="pchart-title">Activity</span></div>'
-    +'<div class="heatmap-grid">'+cols+'</div>'
-    +'<div class="hm-legend"><span>Less</span>'
-    +'<div class="hm-swatch" style="background:#edecea"></div><div class="hm-swatch" style="background:#b7dfc7"></div>'
-    +'<div class="hm-swatch" style="background:#74c69d"></div><div class="hm-swatch" style="background:#40916c"></div>'
-    +'<div class="hm-swatch" style="background:#1b4332"></div><span>More</span></div></div>';
-  // Breakdown
-  const avgScore=history.length?Math.round(history.reduce((s,e)=>s+(e.score||0),0)/history.length):0;
-  const bestRanks=history.map(e=>e.rank||999).filter(r=>r>0);
+  const hmHTML='<div class="pv-card"><div class="pv-card-title" style="margin-bottom:12px">Activity</div>'
+    +'<div class="pv-heat" id="pv-heat">'+cols+'</div>'
+    +'<div class="pv-hleg"><span>Less</span><i class="pv-hcell"></i>'
+    +[1,2,3,4].map(v=>'<i class="pv-hcell on" style="opacity:'+OPS[v]+'"></i>').join('')+'<span>More</span></div></div>';
+
+  // ── Breakdown ──
+  const avgScore=Math.round(history.reduce((s,e)=>s+(e.score||0),0)/history.length);
+  const bestRanks=history.map(e=>e.rank).filter(r=>r>0);
   const bestRank=bestRanks.length?Math.min(...bestRanks):null;
   const since=new Date(history[history.length-1].date).toLocaleDateString('en',{month:'short',day:'numeric',year:'numeric'});
-  const breakdownHTML='<div class="pchart-card"><div class="pchart-head"><span class="pchart-title">Breakdown</span></div>'
-    +'<div class="prow"><span>Avg score per session</span><span class="prow-val">'+avgScore+' pts</span></div>'
-    +'<div class="prow"><span>Personal best accuracy</span><span class="prow-val" style="color:var(--good)">'+pbAcc+'%</span></div>'
-    +(bestRank?'<div class="prow"><span>Best rank achieved</span><span class="prow-val">#'+bestRank+'</span></div>':'')
-    +'<div class="prow"><span>Total questions seen</span><span class="prow-val">'+totalQs+'</span></div>'
-    +'<div class="prow"><span>Total correct answers</span><span class="prow-val">'+totalCorrect+'</span></div>'
-    +'<div class="prow"><span>Playing since</span><span class="prow-val">'+since+'</span></div></div>';
+  const rows=[
+    ['Avg score per session',avgScore+' pts'],
+    ['Personal best accuracy',pbAcc+'%',true],
+    bestRank?['Best rank achieved','#'+bestRank]:null,
+    ['Total questions seen',totalQs],
+    ['Total correct answers',totalCorrect],
+    ['Playing since',since]
+  ].filter(Boolean);
+  const breakdownHTML='<div class="pv-card"><div class="pv-card-title" style="margin-bottom:12px">Breakdown</div>'
+    +rows.map(([l,v,good])=>'<div class="pv-row"><span class="pv-row-l">'+l+'</span><span class="pv-row-v'+(good?' good':'')+'">'+v+'</span></div>').join('')+'</div>';
+
   return statsHTML+barChartHTML+accChartHTML+hmHTML+breakdownHTML+buildRankCardHTML();
 }
 
@@ -2935,22 +3058,23 @@ function buildHistoryHTML(history){
   if(!history.length)
     return '<div class="no-data-notice"><span>📋</span>No sessions recorded yet.</div>';
   const maxScore=Math.max(...history.map(e=>e.score||0));
+  const thisYear=new Date().getFullYear();
   const rows=history.map(e=>{
     const d=new Date(e.date);
     const acc=e.total?Math.round(e.correct/e.total*100):null;
-    const cls=acc===null?'ok':acc>=70?'good':acc>=45?'ok':'bad';
-    const isPB=e.score===maxScore;
+    const cls=acc===null?'mid':acc>=70?'good':acc>=45?'mid':'bad';
+    const isPB=(e.score||0)===maxScore&&maxScore>0;
     const rankStr=e.rank&&e.participants?('#'+e.rank+' of '+e.participants):e.rank?('#'+e.rank):'';
-    return '<div class="hist-row">'
-      +'<div class="col" style="min-width:80px;flex-shrink:0">'
-      +'<span class="hist-date">'+d.toLocaleDateString('en',{month:'short',day:'numeric',year:'numeric'})+'</span>'
-      +'<span class="hist-date" style="margin-top:1px">'+d.toLocaleTimeString('en',{hour:'2-digit',minute:'2-digit'})+'</span></div>'
-      +'<div class="hist-score">'+(e.score||0)+' pts'+(isPB?'<span class="hist-pb-badge">PB</span>':'')+'</div>'
-      +'<div class="hist-rank">'+rankStr+'</div>'
-      +'<div class="hist-acc '+cls+'">'+(acc!==null?acc+'%':'—')+'</div>'
+    const dateStr=d.toLocaleDateString('en',d.getFullYear()===thisYear?{month:'short',day:'numeric'}:{month:'short',day:'numeric',year:'numeric'});
+    const timeStr=d.toLocaleTimeString('en',{hour:'numeric',minute:'2-digit'});
+    return '<div class="pv-hrow">'
+      +'<div class="pv-hdate"><span class="pv-hd1">'+dateStr+'</span><span class="pv-hd2">'+timeStr+'</span></div>'
+      +'<div class="pv-hscore"><span>'+(e.score||0)+'</span><span class="pv-hpts">pts</span>'+(isPB?'<span class="pv-hpb">PB</span>':'')+'</div>'
+      +'<div class="pv-hrank">'+rankStr+'</div>'
+      +'<div class="pv-hacc '+cls+'">'+(acc!==null?acc+'%':'—')+'</div>'
       +'</div>';
   }).join('');
-  return '<div style="margin-bottom:6px;font-size:.75rem;color:var(--mid)">'+history.length+' session'+(history.length>1?'s':'')+' recorded</div>'+rows;
+  return '<div class="pv-hcount">'+history.length+' session'+(history.length>1?'s':'')+' recorded</div><div class="pv-hlist">'+rows+'</div>';
 }
 
 function profileNiceStep(max){
@@ -2971,77 +3095,247 @@ function profileCatmullToCubic(pts){
   }
   return d;
 }
-function profilePageHTML(){
-  const u=currentUser;
-  const initials=u.name.split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
-  // Schedule tab removed — only in host panel
-  const TABS=[['overview','📈 Overview'],['history','📋 History'],['settings','⚙️ Settings']];
-  const tabsHTML=TABS.map(([t,l])=>`<div class="ptab${profileTab===t?' active':''}" data-ptab="${t}">${l}</div>`).join('');
+/* ── Profile identity / password UI state ───────────────────────────────── */
+// Limited, curated palette — deliberately not a full color wheel.
+const PROFILE_COLORS=['#A3E635','#38BDF8','#F472B6','#FB923C','#C084FC','#F87171','#2DD4BF','#FACC15'];
+let identityDirty=false, passwordDirty=false;
+let _profileFromChat=false;  // profile was opened from the chat screen
+let _pfBase=null;        // last saved/submitted {name, uname, color} — the form is "dirty" when it differs
+let _pfColor=null;       // color currently picked in the form
 
-  let body='';
+const _PI={ // inline icons (lucide paths)
+  user:'<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+  chart:'<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="m19 9-5 5-4-4-3 3"/>',
+  list:'<path d="M3 12h.01"/><path d="M3 18h.01"/><path d="M3 6h.01"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M8 6h13"/>',
+  lock:'<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  right:'<path d="m9 18 6-6-6-6"/>',
+  left:'<path d="m15 18-6-6 6-6"/>',
+  calendar:'<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="m9 16 2 2 4-4"/>',
+  target:'<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
+  trophy:'<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>',
+  zap:'<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
+  medal:'<path d="M7.21 15 2.66 7.14a2 2 0 0 1 .13-2.2L4.4 2.8A2 2 0 0 1 6 2h12a2 2 0 0 1 1.6.8l1.6 2.14a2 2 0 0 1 .14 2.2L16.79 15"/><path d="M11 12 5.12 2.2"/><path d="m13 12 5.88-9.8"/><path d="M8 7h8"/><circle cx="12" cy="17" r="5"/><path d="M12 18v-2h-.5"/>',
+  out:'<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>'
+};
+function _pico(n,s){ s=s||18; return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${_PI[n]}</svg>`; }
 
-  if(profileTab==='overview'||profileTab==='history'){
-    // Render a skeleton — real data loaded async by loadProfileData()
-    body=`<div id="profile-data-body">
+const PROFILE_CATEGORIES=[
+  {id:'profile', icon:'user',  label:'Profile',  desc:'Display name, username & color'},
+  {id:'overview',icon:'chart', label:'Overview', desc:'Stats, charts & activity'},
+  {id:'history', icon:'list',  label:'History',  desc:'Past session results'},
+  {id:'account', icon:'lock',  label:'Account',  desc:'Password & sign out'}
+];
+
+/* Avatar color — kept on this device, per account */
+function _avatarKey(u){ return 'sc-avatar-color:'+String((u&&(u.id||u._id||u.username||u.email))||'me'); }
+function getAvatarColor(u){ try{ const c=localStorage.getItem(_avatarKey(u)); return PROFILE_COLORS.includes(c)?c:null; }catch(e){ return null; } }
+function saveAvatarColor(u,c){ try{ if(c) localStorage.setItem(_avatarKey(u),c); else localStorage.removeItem(_avatarKey(u)); }catch(e){} }
+function applyAvatarColor(el,c){
+  if(!el) return;
+  if(c){ el.style.background=c; el.style.color='#0e0e12'; }
+  else { el.style.background=''; el.style.color=''; }
+}
+
+function profileSwatchesHTML(){
+  return PROFILE_COLORS.map(c=>`<button type="button" class="pf-sw${c===_pfColor?' on':''}" data-pfcolor="${c}" title="${c}" aria-label="Pick color ${c}" style="background:${c};--sw:${c}"></button>`).join('');
+}
+
+function profileCategoryHTML(u){
+  if(profileTab==='profile'){
+    const isStudent=u.role!=='host';
+    const hasUsername=!!u.username;
+    const note=isStudent?`<div class="notice n-accent" style="font-size:.77rem;margin-bottom:14px">ℹ️ Name and username changes require host approval before taking effect.</div>`:'';
+    const initials=u.name.split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
+    return `
+    <div class="psec">
+      <div class="pf-top">
+        <div class="ph-avatar pf-avatar" id="pf-avatar">${esc(initials)}</div>
+        <div class="pf-colors">
+          <div class="pf-label">Profile color</div>
+          <div class="pf-swatches" id="pf-swatches">${profileSwatchesHTML()}</div>
+        </div>
+      </div>
+      ${note}
+      <div class="form-row"><label>Display name</label><input class="form-input" id="p-disp-in" maxlength="32" value="${esc(u.name)}" placeholder="Your quiz nickname"/></div>
+      <div class="form-row" style="margin-bottom:0"><label>Username</label><div style="position:relative"><input class="form-input" id="p-uname-in" maxlength="30" value="${esc(u.username||'')}" placeholder="your_username" autocapitalize="none" spellcheck="false" style="padding-right:36px"/><span id="p-un-status" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);font-size:.85rem;line-height:1;pointer-events:none"></span></div></div>
+      <small id="p-un-hint" style="font-size:.72rem;margin-top:5px;display:block;color:var(--mid)">${hasUsername?'Used for login. Once set it cannot be removed, only changed.':'You haven\'t set one yet — add one to log in without email. It cannot be removed later.'} Letters, numbers, underscores · 3–30 characters.</small>
+      <p class="muted" style="font-size:.72rem;margin-top:8px">Display name is shown during quizzes. Profile color is saved on this device.</p>
+    </div>
+    <div class="form-msg" id="p-prof-msg"></div>
+    <div class="pf-savebar hidden" id="pf-savebar">
+      <span class="pf-unsaved"><i></i>Unsaved changes</span>
+      <div class="pf-save-actions">
+        <button class="btn btn-ghost btn-sm" id="btn-pf-discard" type="button">Discard</button>
+        <button class="btn btn-dark btn-sm" id="btn-pf-save" type="button">Submit${isStudent?' for approval':''}</button>
+      </div>
+    </div>`;
+  }
+  if(profileTab==='account'){
+    return `
+    <div class="psec">
+      <h3>🔑 Change Password</h3>
+      <div class="form-row"><label>Current password</label><input class="form-input" type="password" id="p-pw-cur" placeholder="Current password"/></div>
+      <div class="form-row"><label>New password</label><input class="form-input" type="password" id="p-pw-new" placeholder="Min 6 characters"/></div>
+      <div class="form-row" style="margin-bottom:0"><label>Confirm new</label><input class="form-input" type="password" id="p-pw-new2" placeholder="Repeat new password"/></div>
+    </div>
+    <div class="form-msg" id="p-pw-msg"></div>
+    <div class="pf-savebar hidden" id="pw-savebar">
+      <span class="pf-unsaved"><i></i>Unsaved changes</span>
+      <div class="pf-save-actions">
+        <button class="btn btn-ghost btn-sm" id="btn-pw-discard" type="button">Discard</button>
+        <button class="btn btn-dark btn-sm" id="btn-save-pw" type="button">Update password</button>
+      </div>
+    </div>
+    <button class="pcat pcat-danger" id="btn-account-signout" type="button">
+      <span class="pcat-ico">${_pico('out')}</span>
+      <span class="pcat-txt"><span class="pcat-t">Sign out</span></span>
+    </button>`;
+  }
+  // overview / history — filled in async by loadProfileData()
+  return `<div id="profile-data-body">
       <div style="text-align:center;padding:48px 16px;color:var(--mid)">
         <div style="font-size:1.5rem;margin-bottom:10px;opacity:.4">⏳</div>
         <div style="font-size:.83rem">Loading…</div>
       </div>
     </div>`;
-  }
-  if(profileTab==='settings'){
-    const hasUsername=!!(u.username);
-    const isStudent = u.role !== 'host';
-    const approvalNote = isStudent
-      ? `<div class="notice n-accent" style="font-size:.77rem;margin-bottom:10px">ℹ️ Name and username changes require host approval before taking effect.</div>`
-      : '';
-    body=`
-    <div class="psec">
-      <h3>🎭 Session Display Name</h3>
-      ${approvalNote}
-      <p class="muted small mb2" style="font-size:.77rem">Shown during quizzes instead of your full name.</p>
-      <div class="form-row"><label>Display name</label><input class="form-input" id="p-disp-in" maxlength="32" value="${esc(u.name)}" placeholder="Your quiz nickname"/></div>
-      <button class="btn btn-dark btn-sm" id="btn-save-disp">Submit${isStudent?' for approval':''}</button>
-      <div class="form-msg" id="p-disp-msg"></div>
-    </div>
-    <div class="psec">
-      <h3>🪪 Username</h3>
-      ${hasUsername
-        ? `<p class="muted small mb2" style="font-size:.77rem">Your username is used for login. Once set it cannot be removed, only changed.</p>
-           <div class="form-row"><label>Username</label><div style="position:relative"><input class="form-input" id="p-uname-in" maxlength="30" value="${esc(u.username)}" placeholder="your_username" autocapitalize="none" spellcheck="false" style="padding-right:36px"/><span id="p-un-status" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);font-size:.85rem;line-height:1;pointer-events:none"></span></div></div>
-           <small id="p-un-hint" style="font-size:.72rem;margin-top:3px;display:block;color:var(--mid)">Letters, numbers, underscores · 3–30 characters</small>`
-        : `<p class="muted small mb2" style="font-size:.77rem">You didn't set a username when registering. Add one now to log in without email. Once set it cannot be removed.</p>
-           <div class="form-row"><label>Username</label><div style="position:relative"><input class="form-input" id="p-uname-in" maxlength="30" placeholder="your_username" autocapitalize="none" spellcheck="false" style="padding-right:36px"/><span id="p-un-status" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);font-size:.85rem;line-height:1;pointer-events:none"></span></div></div>
-           <small id="p-un-hint" style="font-size:.72rem;margin-top:3px;display:block;color:var(--mid)">Letters, numbers, underscores · 3–30 characters</small>`
-      }
-      <button class="btn btn-dark btn-sm mt1" id="btn-save-uname">${hasUsername?`Update username${isStudent?' (submit for approval)':''}`:isStudent?'Set username (submit for approval)':'Set username'}</button>
-      <div class="form-msg" id="p-uname-msg"></div>
-    </div>
-    <div class="psec">
-      <h3>🔑 Change Password</h3>
-      <div class="form-row"><label>Current password</label><input class="form-input" type="password" id="p-pw-cur" placeholder="Current password"/></div>
-      <div class="form-row"><label>New password</label><input class="form-input" type="password" id="p-pw-new" placeholder="Min 6 characters"/></div>
-      <div class="form-row"><label>Confirm new</label><input class="form-input" type="password" id="p-pw-new2" placeholder="Repeat new password"/></div>
-      <button class="btn btn-dark btn-sm" id="btn-save-pw">Update password</button>
-      <div class="form-msg" id="p-pw-msg"></div>
-    </div>`;
-  }
+}
 
-  const disp=u.name;
-  return `<div class="profile-page">
-    <div class="row gap2 mb3">
-      <span style="font-size:.95rem;font-weight:600">My Profile</span>
-    </div>
-    <div class="profile-hero">
-      <div class="ph-avatar">${initials}</div>
+function profilePageHTML(){
+  const u=currentUser;
+  const initials=u.name.split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
+  const col=getAvatarColor(u);
+  const avStyle=col?` style="background:${col};color:#0e0e12"`:'';
+  // Static header — always the last *saved* identity; editing lives in the Profile category
+  const hero=`<div class="profile-hero">
+      <div class="ph-avatar"${avStyle}>${esc(initials)}</div>
       <div class="ph-info">
-        <div class="ph-name">${esc(disp)}</div>
-        <div class="ph-email">${u.email ? esc(u.email) : ''}${u.username ? `<span style="color:var(--mid);margin-left:6px">· @${esc(u.username)}</span>` : ''}</div>
+        <div class="ph-name">${esc(u.name)}</div>
+        <div class="ph-email">${u.email?esc(u.email):''}${u.username?`<span style="color:var(--mid);margin-left:${u.email?'6px':'0'}">· @${esc(u.username)}</span>`:''}</div>
       </div>
-    </div>
-    <div class="ptabs">${tabsHTML}</div>
-    ${body}
-  </div>`;
+    </div>`;
+
+  let body;
+  if(profileTab==='menu'||!PROFILE_CATEGORIES.some(c=>c.id===profileTab)){
+    body=`<div class="pcat-list">${PROFILE_CATEGORIES.map(c=>`
+      <button class="pcat" type="button" data-pcat="${c.id}">
+        <span class="pcat-ico">${_pico(c.icon)}</span>
+        <span class="pcat-txt"><span class="pcat-t">${c.label}</span><span class="pcat-d">${c.desc}</span></span>
+        <span class="pcat-chev">${_pico('right',16)}</span>
+      </button>`).join('')}</div>`;
+  } else {
+    body=`<button class="pcat-back" id="btn-pcat-back" type="button">${_pico('left',14)}<span>Categories</span></button>
+    ${profileCategoryHTML(u)}`;
+  }
+  return `<div class="profile-page">${hero}${body}</div>`;
+}
+
+/* ── Profile page behaviour ─────────────────────────────────────────────── */
+function profileConfirmDiscard(){
+  if((identityDirty||passwordDirty)&&!confirm('You have unsaved changes. Discard them?')) return false;
+  identityDirty=false; passwordDirty=false; return true;
+}
+function profileOpenCategory(cat){
+  profileTab=cat; identityDirty=false; passwordDirty=false; _pfBase=null; _pfColor=null;
+  render(); window.scrollTo(0,0);
+  if(cat==='overview'&&!allTimeLB) fetchLeaderboard('all');
+}
+function profileCloseCategory(){
+  if(!profileConfirmDiscard()) return;
+  profileTab='menu'; _pfBase=null; _pfColor=null;
+  render(); window.scrollTo(0,0);
+}
+function profileCheckDirty(){
+  const u=currentUser; if(!u||!_pfBase) return;
+  const name=(document.getElementById('p-disp-in')?.value||'').trim();
+  const uname=(document.getElementById('p-uname-in')?.value||'').trim();
+  identityDirty=(name!==_pfBase.name)||(uname!==_pfBase.uname)||(_pfColor!==_pfBase.color);
+  document.getElementById('pf-savebar')?.classList.toggle('hidden',!identityDirty);
+}
+function profilePwCheckDirty(){
+  const any=['p-pw-cur','p-pw-new','p-pw-new2'].some(id=>document.getElementById(id)?.value);
+  passwordDirty=any;
+  document.getElementById('pw-savebar')?.classList.toggle('hidden',!any);
+}
+async function submitProfileChanges(){
+  const u=currentUser; if(!u||!_pfBase) return;
+  const msg=document.getElementById('p-prof-msg'); if(!msg) return;
+  const btn=document.getElementById('btn-pf-save');
+  const name=(document.getElementById('p-disp-in')?.value||'').trim();
+  const uname=(document.getElementById('p-uname-in')?.value||'').trim();
+  const nameChanged=name!==_pfBase.name, unameChanged=uname!==_pfBase.uname, colorChanged=_pfColor!==_pfBase.color;
+  if(nameChanged&&!name){ msg.className='form-msg err'; msg.textContent='Display name required'; return; }
+  if(unameChanged){
+    if(!uname){ msg.className='form-msg err'; msg.textContent='Username can\'t be removed once set'; return; }
+    if(!/^[a-zA-Z0-9_]{3,30}$/.test(uname)){ msg.className='form-msg err'; msg.textContent='Username: 3–30 chars, letters/numbers/underscores only'; return; }
+    if(document.getElementById('p-un-status')?.textContent==='🚫'){ msg.className='form-msg err'; msg.textContent='That username is already taken'; return; }
+  }
+  if(btn) btn.disabled=true;
+  const pendingMsgs=[]; let saved=false;
+  try{
+    if(nameChanged){
+      const d=await apiPost('/api/update-name',{displayName:name},true);
+      if(d.pending) pendingMsgs.push(d.message); else { saveAuth(d.token,d.user); saved=true; }
+    }
+    if(unameChanged){
+      const d=await apiPost('/api/update-username',{username:uname},true);
+      if(d.pending) pendingMsgs.push(d.message); else { saveAuth(d.token,d.user); saved=true; }
+    }
+    if(colorChanged){ saveAvatarColor(currentUser,_pfColor); saved=true; }
+  }catch(e){
+    msg.className='form-msg err'; msg.textContent=e.message;
+    if(btn) btn.disabled=false; return;
+  }
+  _pfBase={name,uname,color:_pfColor};
+  identityDirty=false;
+  document.getElementById('pf-savebar')?.classList.add('hidden');
+  if(btn) btn.disabled=false;
+  msg.className='form-msg ok';
+  msg.textContent=pendingMsgs.length?('⏳ '+pendingMsgs.join(' ')):'✓ Saved!';
+  if(saved&&!pendingMsgs.length) setTimeout(()=>{ if(showingProfile&&profileTab==='profile') render(); },700);
+  else if(colorChanged) applyAvatarColor(document.getElementById('p-avatar'),getAvatarColor(currentUser));
+}
+async function submitPasswordChange(){
+  const cur=document.getElementById('p-pw-cur')?.value;
+  const nw=document.getElementById('p-pw-new')?.value;
+  const nw2=document.getElementById('p-pw-new2')?.value;
+  const msg=document.getElementById('p-pw-msg'); if(!msg) return;
+  if(!cur||!nw||!nw2){ msg.className='form-msg err'; msg.textContent='Fill in all three fields'; return; }
+  if(nw!==nw2){ msg.className='form-msg err'; msg.textContent='New passwords do not match'; return; }
+  try{
+    await apiPost('/api/change-password',{currentPassword:cur,newPassword:nw},true);
+    msg.className='form-msg ok'; msg.textContent='✓ Password updated!';
+    ['p-pw-cur','p-pw-new','p-pw-new2'].forEach(id=>{ const el=document.getElementById(id); if(el) el.value=''; });
+    passwordDirty=false; document.getElementById('pw-savebar')?.classList.add('hidden');
+  }catch(e){ msg.className='form-msg err'; msg.textContent=e.message; }
+}
+function setupProfileForms(){
+  if(!showingProfile) return;
+  document.querySelectorAll('[data-pcat]').forEach(el=>el.addEventListener('click',()=>profileOpenCategory(el.dataset.pcat)));
+  on('btn-pcat-back',profileCloseCategory);
+  const u=currentUser;
+  if(profileTab==='profile'&&u){
+    if(!_pfBase){ _pfColor=getAvatarColor(u); _pfBase={name:u.name,uname:u.username||'',color:_pfColor}; }
+    applyAvatarColor(document.getElementById('pf-avatar'),_pfColor);
+    document.getElementById('pf-swatches')?.addEventListener('click',e=>{
+      const b=e.target.closest('[data-pfcolor]'); if(!b) return;
+      // tapping the active swatch again goes back to the default color
+      _pfColor=(_pfColor===b.dataset.pfcolor)?null:b.dataset.pfcolor;
+      document.getElementById('pf-swatches').innerHTML=profileSwatchesHTML();
+      applyAvatarColor(document.getElementById('pf-avatar'),_pfColor);
+      profileCheckDirty();
+    });
+    document.getElementById('p-disp-in')?.addEventListener('input',profileCheckDirty);
+    document.getElementById('p-uname-in')?.addEventListener('input',profileCheckDirty);
+    on('btn-pf-save',submitProfileChanges);
+    on('btn-pf-discard',()=>{ identityDirty=false; _pfBase=null; _pfColor=null; render(); });
+    profileCheckDirty();
+  }
+  if(profileTab==='account'){
+    ['p-pw-cur','p-pw-new','p-pw-new2'].forEach(id=>document.getElementById(id)?.addEventListener('input',profilePwCheckDirty));
+    on('btn-save-pw',submitPasswordChange);
+    on('btn-pw-discard',()=>{ passwordDirty=false; render(); });
+    on('btn-account-signout',()=>{ if(confirm('Sign out of this account?')) doLogout(); });
+  }
 }
 
 /* ══════════════════════════════════════
@@ -3083,6 +3377,7 @@ function setupProfileCharts(){
 }
 
 function attach(){
+  if(typeof chatMount==='function') chatMount();   // re-seat the persistent #chatbox into the home screen
   // Click sounds on interactive elements
   document.querySelectorAll('.btn,.key-card,.auth-tab,.home-tab').forEach(el=>
     el.addEventListener('click',playClick,{capture:true,once:true})
@@ -3106,13 +3401,8 @@ function attach(){
   // Profile dropdown — one-time setup handled in setupOutsideClick() above
   setupOutsideClick();
   on('btn-logout', doLogout);
-  on('btn-profile',()=>{ showingProfile=true; profileTab='overview'; document.getElementById('p-dropdown')?.classList.add('hidden'); navPush(); render(); if(!allTimeLB) fetchLeaderboard('all'); });
+  on('btn-profile',()=>{ _profileFromChat=!!showingChat; showingChat=false; showingProfile=true; profileTab='menu'; identityDirty=false; passwordDirty=false; _pfBase=null; _pfColor=null; setProfileMenu(false); navPush(); render(); window.scrollTo(0,0); });
   on('btn-profile-back',()=>{ showingProfile=false; render(); });
-  document.querySelectorAll('.ptab[data-ptab]').forEach(el=>el.addEventListener('click',()=>{
-    profileTab=el.dataset.ptab;
-    render();
-    if(profileTab==='overview'&&!allTimeLB) fetchLeaderboard('all');
-  }));
   document.querySelectorAll('.ptab[data-itab]').forEach(el=>el.addEventListener('click',()=>{
     inspectTab=el.dataset.itab;
     inspectCache=null;
@@ -3120,14 +3410,10 @@ function attach(){
   }));
   if(showingProfile){
     requestAnimationFrame(setupProfileCharts);
+    setupProfileForms();
   }
 
   on('btn-dismissed-home', doDismissHome);
-  on('btn-fetch-updates', ()=>{
-    const btn=document.getElementById('btn-fetch-updates');
-    if(btn){ btn.disabled=true; btn.innerHTML='<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="animation:spin .7s linear infinite"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg> Updating…'; }
-    setTimeout(()=>location.reload(), 400);
-  });
   on('btn-lb-refresh',()=>{
     // Refresh only the currently visible tab; reset its cache and re-fetch
     const p = homeLbTab;
@@ -3162,21 +3448,6 @@ function attach(){
   on('btn-nav-back', doBack);
 
   // Profile settings
-  on('btn-save-disp', async ()=>{
-    const v=document.getElementById('p-disp-in')?.value?.trim();
-    const msg=document.getElementById('p-disp-msg'); if(!msg)return;
-    if(!v){msg.className='form-msg err';msg.textContent='Name required';return;}
-    try{
-      const d=await apiPost('/api/update-name',{displayName:v},true);
-      if(d.pending){
-        msg.className='form-msg ok';
-        msg.textContent='⏳ '+d.message;
-      } else {
-        saveAuth(d.token,d.user); msg.className='form-msg ok'; msg.textContent='✓ Saved!';
-        setTimeout(()=>render(),700);
-      }
-    }catch(e){msg.className='form-msg err';msg.textContent=e.message;}
-  });
   // Username live availability check in profile settings
   document.getElementById('p-uname-in')?.addEventListener('input', async (e)=>{
     const val=e.target.value.trim();
@@ -3193,37 +3464,6 @@ function attach(){
       status.textContent=j.available?'✅':'🚫';
       if(hint)hint.textContent=j.available?'Username is available':'Username is already taken';
     }catch(_){status.textContent='';}
-  });
-  on('btn-save-uname', async ()=>{
-    const v=document.getElementById('p-uname-in')?.value?.trim();
-    const msg=document.getElementById('p-uname-msg'); if(!msg)return;
-    if(!v){msg.className='form-msg err';msg.textContent='Username required';return;}
-    if(!/^[a-zA-Z0-9_]{3,30}$/.test(v)){msg.className='form-msg err';msg.textContent='3–30 chars, letters/numbers/underscores only';return;}
-    const status=document.getElementById('p-un-status');
-    if(status?.textContent==='🚫'){msg.className='form-msg err';msg.textContent='That username is already taken';return;}
-    try{
-      const d=await apiPost('/api/update-username',{username:v},true);
-      if(d.pending){
-        msg.className='form-msg ok';
-        msg.textContent='⏳ '+d.message;
-      } else {
-        saveAuth(d.token,d.user); msg.className='form-msg ok'; msg.textContent='✓ Username saved!';
-        setTimeout(()=>render(),800);
-      }
-    }catch(e){msg.className='form-msg err';msg.textContent=e.message;}
-  });
-  on('btn-save-pw', async ()=>{
-    const cur=document.getElementById('p-pw-cur')?.value;
-    const nw=document.getElementById('p-pw-new')?.value;
-    const nw2=document.getElementById('p-pw-new2')?.value;
-    const msg=document.getElementById('p-pw-msg'); if(!msg)return;
-    if(!cur||!nw||!nw2){msg.className='form-msg err';msg.textContent='Fill all fields';return;}
-    if(nw!==nw2){msg.className='form-msg err';msg.textContent='New passwords do not match';return;}
-    try{
-      await apiPost('/api/change-password',{currentPassword:cur,newPassword:nw},true);
-      msg.className='form-msg ok'; msg.textContent='✓ Password updated!';
-      ['p-pw-cur','p-pw-new','p-pw-new2'].forEach(id=>{ const el=document.getElementById(id); if(el)el.value=''; });
-    }catch(e){msg.className='form-msg err';msg.textContent=e.message;}
   });
 
   // Teacher Dashboard event handlers
@@ -3309,6 +3549,13 @@ function attach(){
         if(btn)   btn.classList.remove('active');
       }
     });
+    // New layout: one stage whose height animates to the open panel (panels cross-fade inside it)
+    const stage=document.getElementById('cpStage');
+    if(stage && document.documentElement.classList.contains('bottom-layout')){
+      const openPanel=panels.map(k=>document.getElementById('cppanel-'+k)).find(p=>p&&p.classList.contains('open'));
+      stage.classList.toggle('open',!!openPanel);
+      stage.style.height=openPanel?openPanel.offsetHeight+'px':'';
+    }
   };
 
   // Control Panel — admin request actions
@@ -3337,14 +3584,23 @@ function attach(){
   // Landing nav — role-based
   on('go-host', ()=>{ role='host'; hostAuthed=false; navPush(); render(); });
   on('go-selfquiz', ()=>{ location.href='/selfquiz'; });
+  on('go-chat', openChat);
 
   // ── Test Board (host) — home screen now opens straight into Regular or
   //    Syllabus; the old chooser step is gone. ────────────────────────────────
+  // Remember the most recently used availability times and pre-fill them every time
+  function loadLastAvail(){
+    try{ const v=JSON.parse(localStorage.getItem('tc_last_avail')||'{}'); return { from:v.from||'', to:v.to||'' }; }
+    catch(e){ return { from:'', to:'' }; }
+  }
+  function saveLastAvail(from,to){
+    try{ localStorage.setItem('tc_last_avail', JSON.stringify({ from:from||'', to:to||'' })); }catch(e){}
+  }
   function openTestBoardBase(){
     testBoardOpen=true; testBoardTab='create';
     testHistory=null; testHistoryError=null; testViewId=null; testViewAttempts=null; testAttemptDetail=null;
     tcMode='test'; tcTitle=''; tcSubject=''; tcTimerType='none'; tcTimerValue=0;
-    tcQSources=[]; tcRandomize=false; tcAvailFrom=''; tcAvailTo=''; tcMsg='';
+    tcQSources=[]; tcQLimit=0; tcRandomize=false; ({from:tcAvailFrom, to:tcAvailTo}=loadLastAvail()); tcMsg='';
   }
   on('btn-tb-home-regular', ()=>{
     openTestBoardBase(); tbSection='regular'; render(); fetchTestHistory();
@@ -3393,6 +3649,20 @@ function attach(){
   document.querySelectorAll('.notif-filter-btn').forEach(b=>b.addEventListener('click', ()=>{
     notifFilter=b.dataset.filter; render(); fetchNotifications();
   }));
+  document.querySelectorAll('.notif-reattempt-btn').forEach(btn=>btn.addEventListener('click', async e=>{
+    e.stopPropagation();
+    if(btn.disabled) return;
+    const id=btn.dataset.notifId, decision=btn.dataset.decision;
+    reattemptBusy[id]=true; delete reattemptErr[id]; render();
+    try{
+      await apiPost('/api/notifications/'+id+'/'+decision+'-reattempt', {}, true);
+      showToast(decision==='accept'?'Reattempt accepted — student can retake the test':'Reattempt request rejected', decision==='accept'?'good':'neutral');
+    }catch(err){
+      reattemptErr[id]=err.message||'Failed to update request';
+    }
+    delete reattemptBusy[id];
+    await fetchNotifications();
+  }));
   document.querySelectorAll('.notif-row').forEach(row=>row.addEventListener('click', async ()=>{
     const id=row.dataset.notifId;
     const n=(notifications||[]).find(x=>x._id===id);
@@ -3407,7 +3677,7 @@ function attach(){
   on('btn-syl-create-open', ()=>{
     tcMode='preset-new'; sylEditingPresetId=null;
     tcTitle=''; tcSubject=''; tcTimerType='none'; tcTimerValue=0;
-    tcQSources=[]; tcRandomize=false; tcMsg='';
+    tcQSources=[]; tcQLimit=0; tcRandomize=false; tcMsg='';
     render();
   });
   on('btn-pc-back-list', ()=>{ tcMode='test'; sylEditingPresetId=null; tcMsg=''; render(); });
@@ -3560,11 +3830,12 @@ function attach(){
   if(tcValEl) tcValEl.addEventListener('input',()=>{ tcTimerValue=parseInt(tcValEl.value)||0; });
 
   on('btn-tc-load-src', ()=>{
+    tcBrowserResetSelection();
     tcBrowserOpen=true; tcBrowserSubj=null; tcBrowserFiles=null; tcBrowserLoading=false; tcBrowserErr='';
     render();
     tcBrowserInit();
   });
-  on('btn-tc-clear-src', ()=>{ tcQSources=[]; tcMsg=''; render(); });
+  on('btn-tc-clear-src', ()=>{ tcQSources=[]; tcQLimit=0; tcMsg=''; render(); });
   // Remove individual source by index
   document.querySelectorAll('.btn-tc-remove-src').forEach(b=>b.addEventListener('click',()=>{
     const i=parseInt(b.dataset.srcIdx);
@@ -3579,19 +3850,19 @@ function attach(){
   // ── Embedded GitHub browser (inside Test Board overlay) ───────────────────
   // Back button: if drilled into a subject go up to subject list; otherwise
   // return to Test Board Create tab.
+  // Going up a level keeps the checked files; leaving the browser entirely clears them.
   on('btn-tc-browser-back', ()=>{
     if(tcBrowserSubj){
       tcBrowserSubj=null; tcBrowserFiles=null; tcBrowserErr=''; render();
     } else {
-      tcBrowserOpen=false; tcBrowserErr='';
-      testBoardOpen=true; testBoardTab='create'; render();
+      tcBrowserCancel();
     }
   });
   // Close X: dismiss the whole browser and go back to Test Board Create tab.
-  on('btn-tc-browser-close', ()=>{
-    tcBrowserOpen=false; tcBrowserSubj=null; tcBrowserFiles=null; tcBrowserErr='';
-    testBoardOpen=true; testBoardTab='create'; render();
-  });
+  // Cancel (top right): unchecks everything and returns to the Test Board.
+  on('btn-tc-browser-close', tcBrowserCancel);
+  // Add (top right): adds every checked file, across all folders.
+  on('btn-tc-browser-add', tcBrowserAddSelected);
   // Retry after an error.
   on('btn-tc-browser-retry', ()=>{
     tcBrowserErr='';
@@ -3605,9 +3876,32 @@ function attach(){
       if(e.key==='Enter'||e.key===' '){ e.preventDefault(); tcBrowserDrillSubject(el.dataset.tcSubj); }
     });
   });
-  // File rows.
-  document.querySelectorAll('.tc-file-row[data-tc-file]').forEach(el=>{
-    el.addEventListener('click', ()=> tcBrowserPickFile(el.dataset.tcFile, el.dataset.tcFname));
+  // File checkboxes — update in place (no full re-render, so scroll position stays).
+  document.querySelectorAll('.tc-file-chk').forEach(el=>{
+    el.addEventListener('change',()=>{
+      tcBrowserToggleFile(el.dataset.tcFile, el.dataset.tcFname, tcBrowserSubj, el.checked);
+      const row=el.closest('.tc-file-row');
+      if(row){
+        row.classList.toggle('tc-checked',el.checked);
+        row.style.borderColor=el.checked?'#6366f1':'var(--line)';
+        row.style.background=el.checked?'#ede9fe':'var(--white)';
+      }
+      const addBtn=document.getElementById('btn-tc-browser-add'), n=tcBrowserSelCount();
+      if(addBtn){ addBtn.disabled=!n; addBtn.textContent=n?`Add (${n})`:'Add'; }
+    });
+  });
+  // Per-file question amount  saved as you type, applied when publishing / saving.
+  // Blank = use every question in that file. The footer only shows the running total.
+  document.querySelectorAll('.tc-src-use').forEach(inp=>{
+    const i=parseInt(inp.dataset.srcIdx);
+    inp.addEventListener('input',()=>{
+      const src=tcQSources[i]; if(!src) return;
+      const v=parseInt(inp.value);
+      src.use=(v>0)?Math.min(v,src.questions.length):0;
+      const line=document.getElementById('tc-total-line'); if(line) line.innerHTML=tcTotalLineHTML();
+      const pb=document.getElementById('btn-tc-publish'); if(pb) pb.textContent=tcPublishLabel();
+    });
+    inp.addEventListener('change',()=>{ render(); });
   });
   on('btn-tc-publish', async ()=>{
     const titleVal=(document.getElementById('tc-title')?.value||tcTitle).trim();
@@ -3617,7 +3911,8 @@ function attach(){
     // Merge all sources in order. Regular tests bake in a one-time shuffle
     // now; presets keep the original order and store randomize:true instead,
     // so the server re-shuffles fresh on every future Publish.
-    let allQs = tcQSources.flatMap(s=>s.questions);
+    // Each file contributes either all of its questions or its own random pick of `use` questions
+    let allQs = tcQSources.flatMap(src=> tcSrcEff(src)<src.questions.length ? tcRandomPick(src.questions, tcSrcEff(src)) : src.questions);
     if(tcMode==='test' && tcRandomize) allQs = allQs.slice().sort(()=>Math.random()-.5);
     if(!allQs.length){ tcMsg='No questions found in selected sources'; render(); return; }
     const timerEl = document.getElementById('tc-timer-val');
@@ -3636,20 +3931,19 @@ function attach(){
     if(tcMode==='test'){
       tcMsg='Publishing…'; render();
       try{
-        // datetime-local inputs give a timezone-less string (e.g. "2026-07-10T14:30").
-        // Resolve it using the BROWSER's own timezone (new Date() on a bare
-        // datetime-local string is parsed as local time) and convert to a real
-        // UTC ISO string before sending, so the server — which may run in a
-        // different timezone — parses the exact same moment the host picked.
-        const toUtcIso = v => v ? new Date(v).toISOString() : null;
+        // Time-only inputs (HH:MM) → resolve to today's date in the BROWSER's
+        // timezone, then send real UTC ISO strings. 'To' rolls to the next day
+        // when it is not later than 'From' (e.g. 22:00 → 01:00).
+        const [availFromIso, availToIso] = timesToIso(tcAvailFrom, tcAvailTo);
+        saveLastAvail(tcAvailFrom, tcAvailTo);
         await apiPost('/api/tests',{
           ...commonFields,
-          availFrom:toUtcIso(tcAvailFrom),
-          availTo:toUtcIso(tcAvailTo),
+          availFrom:availFromIso,
+          availTo:availToIso,
         },true);
         tcMsg='✓ Test published!';
         tcTitle=''; tcSubject=''; tcTimerType='none'; tcTimerValue=0;
-        tcQSources=[]; tcRandomize=false; tcAvailFrom=''; tcAvailTo='';
+        tcQSources=[]; tcQLimit=0; tcRandomize=false; ({from:tcAvailFrom, to:tcAvailTo}=loadLastAvail());
         await fetchTestHistory();
         testBoardTab='history';
       }catch(e){ tcMsg=e.message||'Failed to publish'; }
@@ -3669,7 +3963,7 @@ function attach(){
       }
       tcMode='test'; sylEditingPresetId=null;
       tcTitle=''; tcSubject=''; tcTimerType='none'; tcTimerValue=0;
-      tcQSources=[]; tcRandomize=false; tcMsg='';
+      tcQSources=[]; tcQLimit=0; tcRandomize=false; tcMsg='';
       await fetchPresets();
     }catch(e){ tcMsg=e.message||'Failed to save preset'; render(); }
   });
@@ -3685,12 +3979,27 @@ function attach(){
     render();
   }));
   // Reschedule: open modal pre-filled with the test's current window
+  function timesToIso(fromHM, toHM){
+    const at=(hm,addDays)=>{
+      const [h,m]=hm.split(':').map(Number);
+      const d=new Date(); d.setHours(h,m,0,0);
+      if(addDays) d.setDate(d.getDate()+addDays);
+      return d;
+    };
+    const f=fromHM?at(fromHM,0):null;
+    let t=toHM?at(toHM,0):null;
+    if(t){
+      const ref=f||new Date();
+      if(t<=ref) t=at(toHM,1);
+    }
+    return [f?f.toISOString():null, t?t.toISOString():null];
+  }
   function toDatetimeLocal(iso){
     if(!iso) return '';
     const d=new Date(iso);
     if(isNaN(d.getTime())) return '';
     const pad=n=>String(n).padStart(2,'0');
-    return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
   }
   document.querySelectorAll('.tb-resched-btn').forEach(b=>b.addEventListener('click',()=>{
     testRescheduleId=b.dataset.testId;
@@ -3704,7 +4013,6 @@ function attach(){
   document.getElementById('tr-avail-to')?.addEventListener('change',e=>{ testRescheduleTo=e.target.value; });
   on('btn-tr-cancel', ()=>{ testRescheduleId=null; testRescheduleMsg=''; render(); });
   on('btn-tr-save', async()=>{
-    const toUtcIso = v => v ? new Date(v).toISOString() : null;
     const fromVal = document.getElementById('tr-avail-from')?.value ?? testRescheduleFrom;
     const toVal   = document.getElementById('tr-avail-to')?.value   ?? testRescheduleTo;
     testRescheduleBusy=true; testRescheduleMsg=''; render();
@@ -3712,12 +4020,13 @@ function attach(){
       const r=await fetch('/api/tests/'+testRescheduleId+'/schedule',{
         method:'PUT',
         headers:{'Content-Type':'application/json','Authorization':'Bearer '+authToken},
-        body:JSON.stringify({ availFrom:toUtcIso(fromVal), availTo:toUtcIso(toVal) })
+        body:JSON.stringify({ availFrom:timesToIso(fromVal,toVal)[0], availTo:timesToIso(fromVal,toVal)[1] })
       });
       const d=await r.json();
       if(!r.ok) throw new Error(d.error||'Failed to reschedule');
       testRescheduleBusy=false;
       testRescheduleId=null;
+      saveLastAvail(fromVal, toVal);
       await fetchTestHistory();
       showToast('✓ Test rescheduled','good');
     }catch(e){
@@ -4700,7 +5009,7 @@ function doDismissHome(){
   // Pre-fetch all three tabs in the background ready for when the user opens LB
   fetchLeaderboard();
 }
-function doLogout(){ clearAuth(); role=null; myPid=null; myName=null; hostAuthed=false; HOST_PASSWORD_INPUT=''; showingProfile=false; prevMyScore=0; scoreGain=0; myLastAnswerTime=null; localAnswerTimes={}; cumulativeAnswerTimes={}; sessionCorrectTimes=[]; startTimerDisplay._lastStart=null; studentQCount=0; todayLB=null; weekLB=null; allTimeLB=null; lbFetched={today:null,week:null,all:null}; lbErrors={today:null,week:null,all:null}; serverSchedules=null; hostSchedules=[]; hostNotice=''; joinRequests=[]; updateRequests=[]; sessionStorage.removeItem(NAV_KEY); sessionStorage.removeItem('scc_hpw'); _screenKey=''; render(); }
+function doLogout(){ if(typeof chatReset==='function') chatReset(); showingChat=false; profileTab='menu'; _profileFromChat=false; identityDirty=false; passwordDirty=false; _pfBase=null; _pfColor=null; clearAuth(); role=null; myPid=null; myName=null; hostAuthed=false; HOST_PASSWORD_INPUT=''; showingProfile=false; prevMyScore=0; scoreGain=0; myLastAnswerTime=null; localAnswerTimes={}; cumulativeAnswerTimes={}; sessionCorrectTimes=[]; startTimerDisplay._lastStart=null; studentQCount=0; todayLB=null; weekLB=null; allTimeLB=null; lbFetched={today:null,week:null,all:null}; lbErrors={today:null,week:null,all:null}; serverSchedules=null; hostSchedules=[]; hostNotice=''; joinRequests=[]; updateRequests=[]; sessionStorage.removeItem(NAV_KEY); sessionStorage.removeItem('scc_hpw'); _screenKey=''; render(); }
 
 /* Shared back navigation */
 function doBack(){
@@ -4712,9 +5021,12 @@ function doBack(){
     render(); return;
   }
   if(showingDismissed){ doDismissHome(); return; }
+  if(showingChat){ showingChat=false; navPush(); render(); return; }
   if(inspectingUser){ inspectingUser=null; inspectTab='overview'; inspectCache=null; render(); return; }
   if(showingProfile){
-    showingProfile=false;
+    if(!profileConfirmDiscard()) return;
+    showingProfile=false; profileTab='menu'; _pfBase=null; _pfColor=null;
+    if(_profileFromChat){ showingChat=true; _profileFromChat=false; } // opened from chat → go back to chat
     navPush(); // push a new state so further back press goes home
     render(); return;
   }

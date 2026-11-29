@@ -6,7 +6,8 @@ let currentUser=null;
 let authToken=null;
 
 // Profile page
-let showingProfile=false, profileTab='overview';
+let showingProfile=false, profileTab='menu';
+let showingChat=false;   // #Chatbox chat opens as its own full-screen window
 
 // Score tracking for +N badge
 let prevMyScore=0, scoreGain=0;
@@ -110,6 +111,8 @@ let notifications = null;           // fetched list
 let notifUnreadCount = 0;           // badge count on the bell — total unread, independent of the filter below
 let notifFilter = 'all';            // 'all' | 'syllabus_attempt' | 'reattempt_request'
 let notifLoading = false;
+let reattemptBusy = {};            // { [notificationId]: true } while accept/reject is in flight
+let reattemptErr = {};             // { [notificationId]: message } if accept/reject failed
 
 // Student
 let availTestsOpen = false;         // is Available Tests overlay open?
@@ -345,6 +348,7 @@ function saveNavState(){
       hostAuthed: hostAuthed,
       myName: myName,
       showingProfile: showingProfile,
+      showingChat: showingChat,
       profileTab: profileTab,
       homeSection: homeSection,
     };
@@ -360,18 +364,29 @@ function loadNavState(){
     hostAuthed    = st.hostAuthed    ?? false;
     myName        = st.myName        ?? null;
     showingProfile= st.showingProfile?? false;
-    profileTab    = st.profileTab    ?? 'overview';
+    showingChat   = st.showingChat   ?? false;
+    profileTab    = ['menu','profile','overview','history','account'].includes(st.profileTab) ? st.profileTab : 'menu';
     homeSection   = st.homeSection   ?? 'home';
     // myPid already persisted separately in sessionStorage by existing code
     if(myName) myPid = sessionStorage.getItem('qz_pid') || null;
   }catch(e){}
 }
 
+// Parse a response as JSON; if the server sent HTML/plain text instead
+// (proxy error, 413, 404...), surface a readable message, not a JSON parse error.
+async function readJsonSafe(r){
+  const txt=await r.text();
+  try{ return JSON.parse(txt); }
+  catch(_){
+    return {error: r.status===413 ? 'Request too large — too many questions for the server limit'
+                                  : 'Server error ('+r.status+')'};
+  }
+}
 async function apiPost(path,body,withAuth){
   const h={'Content-Type':'application/json'};
   if(withAuth&&authToken) h['Authorization']='Bearer '+authToken;
   const r=await fetch(path,{method:'POST',headers:h,body:JSON.stringify(body)});
-  const d=await r.json();
+  const d=await readJsonSafe(r);
   if(!r.ok) throw new Error(d.error||'Request failed');
   return d;
 }
@@ -379,14 +394,14 @@ async function apiPut(path,body,withAuth){
   const h={'Content-Type':'application/json'};
   if(withAuth&&authToken) h['Authorization']='Bearer '+authToken;
   const r=await fetch(path,{method:'PUT',headers:h,body:JSON.stringify(body)});
-  const d=await r.json();
+  const d=await readJsonSafe(r);
   if(!r.ok) throw new Error(d.error||'Request failed');
   return d;
 }
 async function apiDel(path){
   const h={'Authorization':'Bearer '+authToken};
   const r=await fetch(path,{method:'DELETE',headers:h});
-  const d=await r.json();
+  const d=await readJsonSafe(r);
   if(!r.ok) throw new Error(d.error||'Failed');
   return d;
 }
@@ -636,6 +651,9 @@ let tcBrowserSubj    = null;    // drilled-in subject name; null = subject list
 let tcBrowserFiles   = null;    // null=loading, Array=loaded file list
 let tcBrowserLoading = false;   // initial subject-list fetch in progress
 let tcBrowserErr     = '';      // last error string
+let tcBrowserSel     = {};      // checked files, kept across folders: { [path]: {path,name,subj} }
+let tcBrowserAdding  = false;   // true while the checked files are being fetched
+let tcQLimit         = 0;       // how many questions to randomly pick at publish (0 = use all)
 
 function _showTcRangeSelector(allQ, sourceLabel){
   // Remove any existing
@@ -737,38 +755,60 @@ async function tcBrowserDrillSubject(name){
   render();
 }
 
-// Step 3: user tapped a file — fetch it, parse questions, open range selector
-async function tcBrowserPickFile(filePath, displayName){
-  // Capture BEFORE resetting below — tcBrowserSubj gets nulled out on the very
-  // next line to close the browser UI, so reading it later in this function
-  // (after that reset) would always yield an empty subject tag.
-  const subjName = tcBrowserSubj;
-  // Collapse browser immediately so the overlay stays visible (with loading state)
+// Selection helpers — selection lives in tcBrowserSel so it survives moving
+// between folders.
+function tcBrowserSelCount(){ return Object.keys(tcBrowserSel).length; }
+function tcBrowserSelCountIn(subjName){
+  return Object.values(tcBrowserSel).filter(f=>f.subj===subjName).length;
+}
+function tcBrowserToggleFile(path,name,subj,checked){
+  if(checked) tcBrowserSel[path]={path,name,subj};
+  else delete tcBrowserSel[path];
+}
+function tcBrowserResetSelection(){ tcBrowserSel={}; tcBrowserAdding=false; }
+
+// Cancel: uncheck everything and go back to the Test Board.
+function tcBrowserCancel(){
+  tcBrowserResetSelection();
   tcBrowserOpen=false; tcBrowserSubj=null; tcBrowserFiles=null; tcBrowserErr='';
-  testBoardOpen=true; testBoardTab='create';
-  render();
-  try{
-    const encodedPath=filePath.split('/').map(encodeURIComponent).join('/');
-    const res=await fetch(`https://api.github.com/repos/${GITHUB_REPO}/contents/${encodedPath}?ref=${GITHUB_BRANCH}`,{headers:ghHeaders()});
-    if(!res.ok) throw new Error(`GitHub API ${res.status}`);
-    const data=await res.json();
-    const bytes=Uint8Array.from(atob(data.content.replace(/\n/g,'')),c=>c.charCodeAt(0));
-    const text=new TextDecoder('utf-8').decode(bytes);
-    const allQ=parseQuestions(text);
-    if(!allQ.length){
-      tcMsg='No valid questions found in that file.';
-      render();
-      return;
-    }
-    // Tag each question with its source folder — same subject tag live quiz
-    // attaches (see generateQuiz) — so the test-taking view can pick the
-    // right font (e.g. Urdu) per question later, not just off the test title.
-    allQ.forEach(q=>{ q.subject=subjName||''; q.chapter=displayName.replace(/\.txt$/i,''); });
-    _showTcRangeSelector(allQ, displayName);
-  }catch(e){
-    tcMsg='Load failed: '+e.message;
-    render();
-  }
+  testBoardOpen=true; testBoardTab='create'; render();
+}
+
+// Add: fetch every checked file (from any folder), parse, and add each as a
+// source. No range popup — the host trims with the question-count input.
+async function tcBrowserAddSelected(){
+  const picks=Object.values(tcBrowserSel);
+  if(!picks.length||tcBrowserAdding) return;
+  tcBrowserAdding=true; tcBrowserErr=''; render();
+  const failed=[];
+  const results=await Promise.all(picks.map(async f=>{
+    try{
+      const encodedPath=f.path.split('/').map(encodeURIComponent).join('/');
+      const res=await fetch(`https://api.github.com/repos/${GITHUB_REPO}/contents/${encodedPath}?ref=${GITHUB_BRANCH}`,{headers:ghHeaders()});
+      if(!res.ok) throw new Error('HTTP '+res.status);
+      const data=await res.json();
+      const bytes=Uint8Array.from(atob(data.content.replace(/\n/g,'')),c=>c.charCodeAt(0));
+      const qs=parseQuestions(new TextDecoder('utf-8').decode(bytes));
+      if(!qs.length) throw new Error('no valid questions');
+      const chapter=f.name.replace(/\.txt$/i,'');
+      // Tag with source folder/chapter (used for per-subject fonts and report fixes)
+      qs.forEach(q=>{ q.subject=f.subj||''; q.chapter=chapter; });
+      return {questions:qs, files:[f.name], start:0, count:qs.length, repo:GITHUB_REPO, label:chapter};
+    }catch(e){ failed.push(f.name.replace(/\.txt$/i,'')+' ('+e.message+')'); return null; }
+  }));
+  const ok=results.filter(Boolean);
+  ok.forEach(src=>tcQSources.push(src));
+  tcMsg=failed.length?'Could not load: '+failed.join(', '):'';
+  tcBrowserResetSelection();
+  tcBrowserOpen=false; tcBrowserSubj=null; tcBrowserFiles=null;
+  testBoardOpen=true; testBoardTab='create'; render();
+}
+
+// Randomly pick n items (Fisher–Yates), not necessarily in original order.
+function tcRandomPick(arr,n){
+  const a=arr.slice();
+  for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; }
+  return a.slice(0,n);
 }
 
 // ── NOTICE ────────────────────────────────────────────────────────────────────
@@ -933,28 +973,136 @@ async function loadInspectData(){
    EVENTS
 ══════════════════════════════════════ */
 
+// ── Profile menu + bottom navbar (new layout) ────────────────────────────
+const _isBottomLayout=()=>document.documentElement.classList.contains('bottom-layout');
+
+// Opens/closes the profile menu. Classic = dropdown under the top bar;
+// new layout = sheet above the bottom bar with a dimmed scrim behind it.
+function setProfileMenu(open){
+  const dd=document.getElementById('p-dropdown');
+  if(!dd) return;
+  dd.classList.toggle('hidden',!open);
+  document.getElementById('p-scrim')?.classList.toggle('show',!!open&&_isBottomLayout());
+  syncBottomNav();
+}
+
+// Shows/hides the bottom bar for the current screen and keeps its highlight, avatar and chat badge fresh.
+function syncBottomNav(){
+  const root=document.documentElement;
+  const chatScreen=!!(showingChat&&!showingDismissed&&!showingHalted);
+  const isLanding=!!(!role&&!showingProfile&&!showingHalted&&!chatScreen&&!inspectingUser&&!showingDismissed);
+  const show=_isBottomLayout()&&!!currentUser&&(isLanding||chatScreen);
+  root.classList.toggle('has-bnav',show);
+  // The profile menu only exists on landing/chat screens — close it (and its scrim) anywhere else
+  if(!(currentUser&&(isLanding||chatScreen))){
+    document.getElementById('p-dropdown')?.classList.add('hidden');
+    document.getElementById('p-scrim')?.classList.remove('show');
+  }
+  if(!show) return;
+  const menuOpen=!document.getElementById('p-dropdown')?.classList.contains('hidden');
+  const active=menuOpen?'profile':chatScreen?'chat':(homeSection==='leaderboard'?'lb':'home');
+  [['lb','bn-lb'],['home','bn-home'],['chat','bn-chat'],['profile','bn-profile']].forEach(([k,id])=>{
+    document.getElementById(id)?.classList.toggle('active',k===active);
+  });
+  const badge=document.querySelector('#bn-chat .chat-unread');
+  if(badge&&typeof window.chatUnreadLabel==='function'){
+    const l=window.chatUnreadLabel(); badge.textContent=l; badge.style.display=l?'':'none';
+  }
+}
+
+function bottomNavGo(name){
+  setProfileMenu(false);
+  if(name==='chat'){ if(!showingChat) openChat(); return; }
+  const fromChat=!!showingChat;
+  if(name==='home'){
+    if(!fromChat&&homeSection==='home'){ window.scrollTo({top:0,behavior:'smooth'}); return; }
+    showingChat=false; homeSection='home';
+    if(fromChat) navPush();
+    render(); return;
+  }
+  // leaderboard
+  if(!fromChat&&homeSection==='leaderboard') return;
+  if(homeSection!=='leaderboard') homeLbTab='today';
+  showingChat=false; homeSection='leaderboard';
+  if(fromChat) navPush();
+  render();
+  ['today','week','all'].forEach(p=>{
+    const cached=p==='today'?todayLB:p==='week'?weekLB:allTimeLB;
+    if(cached===null&&lbFetched[p]!==false) fetchLeaderboard(p);
+  });
+}
+
 // Set up outside-click for profile dropdown once at boot
 let _outsideClickReady=false;
 function setupOutsideClick(){
   if(_outsideClickReady) return;
   _outsideClickReady=true;
-  // Profile button toggle — attached once here, not in attach(), so it never stacks
+  const dd=()=>document.getElementById('p-dropdown');
+  // Profile button toggle — attached once here, not in attach(), so it never stacks.
+  // Two triggers: the top-bar avatar (classic) and the bottom-bar avatar (new layout).
   document.addEventListener('click', e=>{
-    const wrap=document.getElementById('profile-wrap');
-    const btn=document.getElementById('profile-btn');
-    if(!wrap) return;
-    if(btn&&btn.contains(e.target)){
-      // Toggle dropdown
-      document.getElementById('p-dropdown')?.classList.toggle('hidden');
+    const d=dd(); if(!d) return;
+    const trigger=e.target.closest&&e.target.closest('#profile-btn, #bn-profile');
+    if(trigger){
+      setProfileMenu(d.classList.contains('hidden'));
       e.stopPropagation();
       return;
     }
     // Click outside — close
-    if(!wrap.contains(e.target)) document.getElementById('p-dropdown')?.classList.add('hidden');
+    if(!d.contains(e.target)) setProfileMenu(false);
+  });
+  // Bottom navbar buttons
+  document.getElementById('bn-lb')?.addEventListener('click',()=>bottomNavGo('lb'));
+  document.getElementById('bn-home')?.addEventListener('click',()=>bottomNavGo('home'));
+  document.getElementById('bn-chat')?.addEventListener('click',()=>bottomNavGo('chat'));
+
+  // Theme toggle (profile menu) — switches between the light (default) and dark theme.
+  const themeBtn=document.getElementById('btn-theme-toggle');
+  const paintThemeBtn=()=>{
+    const dark=document.documentElement.getAttribute('data-theme')==='dark';
+    const emo=document.getElementById('theme-emo'), lbl=document.getElementById('theme-lbl');
+    if(emo) emo.textContent=dark?'☀️':'🌙';
+    if(lbl) lbl.textContent=dark?'Light mode':'Dark mode';
+  };
+  paintThemeBtn();
+  themeBtn?.addEventListener('click',()=>{
+    const root=document.documentElement;
+    const toDark=root.getAttribute('data-theme')!=='dark';
+    if(toDark) root.setAttribute('data-theme','dark'); else root.removeAttribute('data-theme');
+    try{ localStorage.setItem('sc-theme',toDark?'dark':'light'); }catch(e){}
+    paintThemeBtn();
+  });
+  // Toggle Layout (profile menu) — switch between the new bottom-bar layout and the classic one.
+  const paintLayoutHint=()=>{
+    const h=document.getElementById('layout-hint');
+    if(h) h.textContent=_isBottomLayout()?'Modern':'Classic';
+  };
+  paintLayoutHint();
+  document.getElementById('btn-toggle-layout')?.addEventListener('click',()=>{
+    const toBottom=!_isBottomLayout();
+    document.documentElement.classList.toggle('bottom-layout',toBottom);
+    try{ localStorage.setItem('sc-layout',toBottom?'bottom':'classic'); }catch(e){}
+    setProfileMenu(false);
+    paintLayoutHint();
+    render();
+    syncBottomNav();
+  });
+  // Fetch Updates (profile menu) — show a loader, then hard-refresh the page.
+  // The loader disappears on its own because the page reloads.
+  document.getElementById('btn-fetch-updates')?.addEventListener('click',()=>{
+    setProfileMenu(false);
+    if(document.getElementById('fetch-updates-loader')) return;
+    const l=document.createElement('div');
+    l.id='fetch-updates-loader';
+    l.style.cssText='position:fixed;inset:0;z-index:99999;background:rgba(255,255,255,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-size:.85rem;font-weight:600;color:var(--mid)';
+    l.innerHTML='<div class="spinner"></div><span>Loading…</span>';
+    document.body.appendChild(l);
+    setTimeout(()=>location.reload(), 300);
   });
   document.addEventListener('touchstart', e=>{
-    const wrap=document.getElementById('profile-wrap');
-    if(wrap&&!wrap.contains(e.target)) document.getElementById('p-dropdown')?.classList.add('hidden');
+    const t=e.target;
+    if(t.closest&&t.closest('#p-dropdown, #profile-btn, #bn-profile')) return;
+    if(dd()&&!dd().classList.contains('hidden')) setProfileMenu(false);
   },{passive:true});
 }
 /* ══════════════════════════════════════
@@ -982,6 +1130,7 @@ function _getScreenKey(){
   if(!currentUser)                    return 'auth';
   if(showingDismissed)                return 'dismissed';
   if(showingHalted)                   return 'halted';
+  if(showingChat)                     return 'chat';
   if(inspectingUser)                  return 'inspect:'+inspectingUser.id+':'+inspectTab;
   if(showingProfile)                  return 'profile:'+profileTab;
   if(!role)                           return 'landing:'+homeSection+(homeSection==='leaderboard'?':'+homeLbTab:'');
@@ -993,16 +1142,24 @@ function _getScreenKey(){
 }
 
 function render(){
+  // The chat window is never rebuilt while it is open: a rebuild re-parents the
+  // textarea, which blurs it and drops the mobile keyboard (the "glitch").
+  if(showingChat && currentUser && !showingDismissed && !showingHalted && _screenKey==='chat'){
+    const _cb=document.getElementById('chatbox'), _slot=document.getElementById('chatbox-slot');
+    if(_cb && _slot && _slot.contains(_cb)){ saveNavState(); syncBottomNav(); return; }
+  }
+  if(typeof chatPreRender==='function') chatPreRender();
   saveNavState();
   const nav=document.getElementById('main-nav');
-  if(!currentUser){ nav.style.display='none'; _paintView(authHTML()); attach(); return; }
+  if(!currentUser){ nav.style.display='none'; syncBottomNav(); _paintView(authHTML()); attach(); return; }
 
   // Safety: prevent students from accessing host views
   if(role==='host' && currentUser.role!=='host'){ role=null; hostAuthed=false; }
 
   const isParticipant=(role==='participant'&&myName);
-  const isLanding=(!role&&!showingProfile&&!showingHalted);
-  nav.style.display=(role==='host'&&hostAuthed)?'none':'flex';
+  const chatScreen=showingChat&&!showingDismissed&&!showingHalted;
+  const isLanding=(!role&&!showingProfile&&!showingHalted&&!chatScreen);
+  nav.style.display=((role==='host'&&hostAuthed)||chatScreen)?'none':'flex';
   document.getElementById('nav-back-wrap').style.display=
     (!isParticipant&&(role||showingProfile||showingHalted||inspectingUser))?'block':'none';
   const navBackEl=document.getElementById('btn-nav-back');
@@ -1010,16 +1167,17 @@ function render(){
     navBackEl.textContent=inspectingUser?'← Users':showingProfile?'← Home':'← Home';
   }
   document.getElementById('profile-wrap').style.display=isLanding?'flex':'none';
-  document.getElementById('ci').style.display=(isParticipant||showingProfile||inspectingUser)?'none':'';
+  document.getElementById('nav-online').style.display=(isParticipant||showingProfile||inspectingUser)?'none':'flex';
   document.getElementById('conn-lbl').style.display=(isParticipant||showingProfile||inspectingUser)?'none':'';
   document.getElementById('nav-brand').style.cssText=isParticipant?'flex:1;text-align:center;font-size:1rem':'';
   const u=currentUser;
   document.getElementById('p-avatar').textContent=u.name[0].toUpperCase();
-  document.getElementById('p-name-lbl').textContent=u.name.split(' ')[0];
+  if(typeof applyAvatarColor==='function') applyAvatarColor(document.getElementById('p-avatar'),getAvatarColor(u));
   document.getElementById('pd-full-name').textContent=u.name;
   document.getElementById('pd-email').textContent=u.email||(u.username?'@'+u.username:'');
 
   // Compute which screen we're on
+  syncBottomNav();
   const key=_getScreenKey();
   const screenChanged=(key!==_screenKey);
   _screenKey=key;
@@ -1028,6 +1186,7 @@ function render(){
   let html='', needTimer=false, needProfile=false, needInspect=false;
   if(showingDismissed)          { html=studentDismissedHTML(); }
   else if(showingHalted)        { html=haltedHTML(); }
+  else if(chatScreen)           { html=chatPageHTML(); }
   else if(inspectingUser)       { html=inspectProfileHTML(); needInspect=true; }
   else if(showingProfile)       { html=profilePageHTML();
     if(profileTab==='overview'||profileTab==='history') needProfile=true; }
@@ -1049,6 +1208,8 @@ function render(){
     });
   } else {
     // Same screen — swap content silently, no animation flash
+    // …but never wipe a profile / password form the user is in the middle of editing
+    if(showingProfile&&(identityDirty||passwordDirty)) return;
     const v=document.getElementById('view');
     if(v){ v.innerHTML=html; }
     _injectTestOverlays();
@@ -2315,7 +2476,7 @@ function navPush(){
 // Intercept browser/phone back button
 window.addEventListener('popstate', ()=>{
   // If we're somewhere deep, go back one level
-  if(showingDismissed||showingProfile||role||showingHalted||atTest||testLbOpen){
+  if(showingDismissed||showingProfile||showingChat||role||showingHalted||atTest||testLbOpen){
     doBack();
     // Re-push so the next back press also works
     history.pushState({qz:true}, '', location.href);

@@ -224,6 +224,10 @@ const notificationSchema = new mongoose.Schema({
   message:     { type: String, default: '' },
   read:        { type: Boolean, default: false, index: true },
   createdAt:   { type: Date, default: Date.now, index: true },
+  // reattempt_request only — the host's decision. Older notifications created
+  // before this field existed have no value and are treated as 'pending'.
+  resolution:  { type: String, enum: ['pending','accepted','rejected'], default: 'pending' },
+  resolvedAt:  { type: Date, default: null },
 });
 const Notification = mongoose.model('Notification', notificationSchema);
 
@@ -264,6 +268,14 @@ const testAttemptSchema = new mongoose.Schema({
   // "Requested" once set); the host actions it manually, nothing automated.
   reattemptRequested:   { type: Boolean, default: false },
   reattemptRequestedAt: { type: Date, default: null },
+  // Host's decision on the request: 'pending' | 'accepted' | 'rejected'.
+  // (Legacy attempts with reattemptRequested=true and no status = pending.)
+  reattemptStatus:      { type: String, enum: ['none','pending','accepted','rejected'], default: 'none' },
+  reattemptResolvedAt:  { type: Date, default: null },
+  // Set when the host accepts a reattempt: the old result is kept for the
+  // host's records but no longer counts as "the" attempt, so the student can
+  // take the test again from scratch.
+  archived:             { type: Boolean, default: false },
 });
 // One in-progress (or completed) attempt per student per test — fast lookup
 // for resume/rejoin checks on the available-tests list and on /take.
@@ -285,7 +297,22 @@ const reportDBSchema = new mongoose.Schema({
 });
 const ReportDB = mongoose.model('ReportDB', reportDBSchema);
 
+// ── CHATBOX (home-screen group chat) ──────────────────────────────────────────
+const chatMessageSchema = new mongoose.Schema({
+  userId:    { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+  userName:  { type: String, required: true },
+  role:      { type: String, enum: ['student','host'], default: 'student' },
+  text:      { type: String, required: true, maxlength: 1000 },
+  createdAt: { type: Date, default: Date.now, index: true },
+  editedAt:  { type: Date, default: null },
+  pinned:    { type: Boolean, default: false, index: true },
+  pinnedBy:  { type: String, default: '' },
+  reactions: [{ _id: false, emoji: String, users: [String] }],
+});
+const ChatMessage = mongoose.model('ChatMessage', chatMessageSchema);
+
 module.exports = {
+  ChatMessage,
   User, PendingReg, UpdateReq, Notice, Schedule,
   LeaderboardEntry, ScoreLog,
   SessionBackup, SessionEntry, ReportDB,
